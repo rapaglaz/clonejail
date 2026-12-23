@@ -1,0 +1,52 @@
+[changelog]
+body = """
+{% set repo_url = "https://github.com/rapaglaz/clonejail" -%}
+{% if version -%}
+{% if previous and previous.version -%}
+## [{{ version | trim_start_matches(pat="v") }}]({{ repo_url }}/compare/{{ previous.version }}...{{ version }}) ({{ timestamp | date(format="%Y-%m-%d") }})
+{% else -%}
+## [{{ version | trim_start_matches(pat="v") }}]({{ repo_url }}/releases/tag/{{ version }}) ({{ timestamp | date(format="%Y-%m-%d") }})
+{% endif -%}
+{% else -%}
+## Unreleased
+{% endif -%}
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | striptags | trim }}
+
+{% for commit in commits | sort(attribute="message") | sort(attribute="scope") -%}
+* {% if commit.breaking %}**BREAKING** {% endif %}{% if commit.scope != "~" %}**{{ commit.scope }}:** {% endif %}{{ commit.message | split(pat="\n") | first | trim }} ([{{ commit.id | truncate(length=7, end="") }}]({{ repo_url }}/commit/{{ commit.id }})){% if commit.breaking_description %}
+  {{ commit.breaking_description | trim | replace(from="\n", to=" ") }}{% endif %}
+{% endfor -%}
+{% endfor %}
+"""
+# Keep the trailing blank line, so that a prepended entry stays separated from the previous one.
+trim = false
+
+[git]
+conventional_commits = true
+filter_unconventional = true
+split_commits = false
+protect_breaking_commits = true
+tag_pattern = "^v[0-9]+\\.[0-9]+\\.[0-9]+$"
+sort_commits = "oldest"
+commit_preprocessors = [
+  { pattern = '\(#([0-9]+)\)', replace = "([#${1}](https://github.com/rapaglaz/clonejail/issues/${1}))" },
+]
+# Tera cannot sort null values, so unscoped commits get "~", which sorts after
+# all scopes and is hidden in the template.
+commit_parsers = [
+  { message = "^chore\\(release\\)", skip = true },
+  # group_by sorts groups alphabetically, so the HTML comment sets the order; the template strips it.
+  { message = "^feat", group = "<!-- 0 -->Features", default_scope = "~" },
+  { message = "^fix", group = "<!-- 1 -->Bug Fixes", default_scope = "~" },
+  { message = "^perf", group = "<!-- 2 -->Performance", default_scope = "~" },
+  { message = "^docs", group = "<!-- 3 -->Documentation", default_scope = "~" },
+  { message = ".*", skip = true },
+]
+
+[bump]
+# Version of the first release; the default 0.1.0 does not match tag_pattern because of the missing "v".
+initial_tag = "v0.1.0"
+features_always_bump_minor = true
+breaking_always_bump_major = true
+no_increment_regex = "^(chore|ci|test|build|refactor|style)"

@@ -1,0 +1,24 @@
+[tools]
+go = "1.27"
+git-cliff = "2.14.2"
+
+[tasks.build]
+description = "Build dist/clonejail"
+run = "go build -trimpath -o dist/clonejail ."
+
+[tasks.check]
+description = "Lint and tests, starts no VM"
+depends = ["build"]
+run = [
+  "test -z \"$(gofmt -l .)\"",
+  "go vet ./...",
+  "go test ./...",
+]
+
+[tasks.fmt]
+description = "Format the code"
+run = "gofmt -w ."
+
+[tasks."changelog:preview"]
+description = "Print the notes of the next release without writing files"
+run = "git cliff --unreleased --bump"
