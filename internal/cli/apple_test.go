@@ -1,0 +1,305 @@
+//go:build apple
+
+package cli
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Tests use the owner's existing image. A missing image must never trigger a build.
+func appleSession(t *testing.T) session {
+	t.Helper()
+	s := session{owner: strings.ToLower(rand.Text()), url: "https://github.com/octocat/Hello-World", port: freePort(t), state: t.TempDir(), out: newScreen(os.Stderr)}
+	if found, err := s.hasImage(t.Context()); err != nil || !found {
+		t.Fatalf("build %s yourself with ./dist/clonejail update first: %v", imageTag(), err)
+	}
+	t.Cleanup(func() {
+		if err := s.removeVMs(); err != nil {
+			t.Error(err)
+			return
+		}
+		if err := s.remove(context.Background(), "work"); err != nil {
+			t.Error(err)
+		}
+	})
+	return s
+}
+
+func (s session) must(t *testing.T, args ...string) string {
+	t.Helper()
+	var out strings.Builder
+	if err := s.container(t.Context(), 2*time.Minute, terminal{&out}, args...); err != nil {
+		t.Fatalf("container %s: %v\n%s", args[0], err, out.String())
+	}
+	return out.String()
+}
+
+// A server on the Apple bridge serves only a fixed response. The interface appears with the first VM.
+const server = `
+import http.server, sys, time
+class Control(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"control")
+for _ in range(300):
+    try:
+        http.server.HTTPServer(("192.168.64.1", int(sys.argv[1])), Control).serve_forever()
+    except OSError:
+        time.sleep(0.1)
+`
+
+// A controlled local fixture replaces only the Git download. The real fetch script selects and runs the package manager.
+const download = `
+set -eu
+test "$(id -u)" != 0
+grep -Eq '^CapBnd:[[:space:]]+0+$' /proc/self/status
+curl -fsS --max-time 15 https://registry.npmjs.org/-/ping >/dev/null
+if curl -sS --max-time 3 "$1" >/dev/null 2>&1; then exit 1; else test "$?" = 7; fi
+echo 'registry accessible, Mac blocked'
+# A redirect of Apple container can lead such an address to the Mac. 7 is an immediate refusal, a timeout is 28.
+for address in 192.0.0.1 192.0.2.1 198.51.100.1 203.0.113.113; do
+    refused=0
+    curl -sS --max-time 3 "http://$address/" >/dev/null 2>&1 || refused=$?
+    test "$refused" = 7
+done
+echo 'documentation ranges blocked'
+status=0
+node /opt/clonejail/probe.js > /tmp/online || status=$?
+test "$status" = 1
+grep -qx 'FAIL no network interface' /tmp/online
+grep -qx 'FAIL no route to the internet' /tmp/online
+mkdir /tmp/tools
+cat >/tmp/tools/git <<'GIT'
+#!/bin/sh
+set -eu
+mkdir repo
+printf '%s\n' '{"name":"fixture","version":"1.0.0","scripts":{"postinstall":"touch marker"}}' >repo/package.json
+if [ "$manager" = pnpm ]; then echo 'packages: ["."]' >repo/pnpm-workspace.yaml; fi
+GIT
+chmod +x /tmp/tools/git
+export PATH="/tmp/tools:$PATH"
+for manager in npm pnpm; do
+    export manager
+    /opt/clonejail/fetch.sh https://example.com/o/fixture
+    test ! -e repo/marker
+    if [ "$manager" = pnpm ]; then test -f repo/pnpm-lock.yaml; else test -f repo/package-lock.json; fi
+    mv repo "$manager"
+    echo "$manager skipped postinstall"
+done
+# A failed installation keeps the code, a failed clone is an error.
+cat >/tmp/tools/git <<'GIT'
+#!/bin/sh
+set -eu
+test "$manager" != none
+mkdir repo
+echo '{"name":"fixture","version":"1.0.0"}' >repo/package.json
+if [ "$manager" = pnpm ]; then echo '{' >repo/pnpm-lock.yaml; else echo '{' >repo/package-lock.json; fi
+GIT
+for manager in npm pnpm; do
+    export manager
+    /opt/clonejail/fetch.sh https://example.com/o/fixture >/tmp/fetch.log 2>&1
+    grep -q '^CLONEJAIL_SKIPPED the installation' /tmp/fetch.log
+    test -f repo/package.json
+    rm -rf repo
+done
+export manager=none
+if /opt/clonejail/fetch.sh https://example.com/o/fixture; then exit 1; fi
+echo 'code kept after a failed installation'
+`
+
+func TestAppleDownload(t *testing.T) {
+	s := appleSession(t)
+	port := freePort(t)
+	host := exec.CommandContext(t.Context(), "/usr/bin/python3", "-I", "-c", server, port)
+	if err := host.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = host.Process.Kill(); _ = host.Wait() }()
+
+	disk := s.name("work")
+	s.must(t, append(append([]string{"volume", "create", "-s", "1G"}, s.labels("work")...), disk)...)
+	run := func(role string, options ...string) string {
+		t.Helper()
+		if err := s.require(t.Context(), "work"); err != nil {
+			t.Fatal(err)
+		}
+		args := []string{"run", "--progress", "none", "--name", s.name(role), "--cap-drop", "ALL", "-v", disk + ":/work"}
+		return s.must(t, append(append(args, s.labels(role)...), options...)...)
+	}
+	// The same VM must first reach the same server without guard.sh.
+	const before = `test "$(curl -fsS --retry 8 --retry-connrefused --retry-delay 1 --max-time 2 "$1")" = control
+exec /opt/clonejail/guard.sh sh -ec "$2" sh "$1"`
+	out := run("fetch", "--user", "root", "--cap-add", "CHOWN", "--cap-add", "NET_ADMIN", "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "SETPCAP",
+		imageTag(), "sh", "-ec", before, "sh", "http://192.168.64.1:"+port+"/", download)
+	for _, want := range []string{"registry accessible, Mac blocked", "documentation ranges blocked", "npm skipped postinstall", "pnpm skipped postinstall", "code kept after a failed installation"} {
+		if !strings.Contains(out, want) {
+			t.Fatal(out)
+		}
+		t.Log(want)
+	}
+	if err := s.remove(t.Context(), "fetch"); err != nil {
+		t.Fatal(err)
+	}
+	// Positive control for the marker files, only in the VM without a network.
+	const control = `for manager in npm pnpm; do
+    cd "/work/$manager"
+    test ! -e marker
+    "$manager" run postinstall
+    test -f marker
+done
+# Denied access to a socket proves nothing about its presence.
+status=0
+node -e 'require("node:fs").lstatSync = () => { throw Object.assign(Error(), {code:"EACCES"}) }
+require("/opt/clonejail/probe.js")' > /tmp/unclear || status=$?
+test "$status" = 2
+grep -qxF '??   no Docker socket' /tmp/unclear
+echo verified`
+	if out := run("vm", "--network", "none", imageTag(), "sh", "-ec", control); !strings.Contains(out, "verified") {
+		t.Fatal(out)
+	}
+}
+
+// Only the browser launcher is replaced. Each step is a process of its own in a terminal with real keys.
+func TestAppleSession(t *testing.T) {
+	if step := os.Getenv("CJ_APPLE_STEP"); step != "" {
+		s := session{owner: os.Getenv("CJ_APPLE_OWNER"), url: "https://github.com/octocat/Hello-World", port: os.Getenv("CJ_APPLE_PORT"),
+			state: os.Getenv("CJ_APPLE_STATE"), token: rand.Text(), in: os.Stdin, out: newScreen(os.Stdout)}
+		stop, _ := watchSignals()
+		err := map[string]func() error{
+			"start": func() error { return s.start(stop) },
+			"open":  func() error { return s.reopen(stop, s.title(), "") },
+			"clean": func() error { return s.clean(stop) },
+		}[step]()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	s := appleSession(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "open"), []byte("#!/bin/sh\ntouch \"$CJ_OPENED\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	t.Setenv("CJ_OPENED", dir+"/opened")
+	t.Setenv("CJ_APPLE_OWNER", s.owner)
+	t.Setenv("CJ_APPLE_PORT", s.port)
+	t.Setenv("CJ_APPLE_STATE", s.state)
+	step := func(name string) *console {
+		t.Helper()
+		t.Setenv("CJ_APPLE_STEP", name)
+		os.Remove(dir + "/opened")
+		c := fixture{}.console(t, "-test.run=^TestAppleSession$")
+		for name != "clean" {
+			if _, err := os.Stat(dir + "/opened"); err == nil {
+				break
+			}
+			select {
+			case <-c.closed:
+				t.Fatalf("%s ended before the editor opened\n%s", name, strings.Split(c.String(), "Editor http")[0])
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+		return c
+	}
+	finish := func(c *console, answer string) {
+		t.Helper()
+		c.expect(t, "[y/N] ")
+		c.press(t, answer)
+		if status := c.end(t); status != 0 {
+			t.Fatalf("status %d", status)
+		}
+	}
+	status := func(want string) {
+		t.Helper()
+		e, err := s.pick(t.Context(), s.title())
+		if err != nil || e.status != want {
+			t.Fatalf("state %s, want %s: %v %s", e.status, want, err, e.problem)
+		}
+	}
+	vm := s.name("vm")
+	offline := func() {
+		t.Helper()
+		const connect = `require('node:net').connect(443,'1.1.1.1').on('connect',()=>process.exit(1)).on('error',e=>process.exit(e.code==='ENETUNREACH'?0:2))`
+		s.must(t, "exec", vm, "node", "-e", connect)
+	}
+
+	c := step("start")
+	if !strings.Contains(c.String(), "ok   no name resolution") {
+		t.Fatal("no answer of the probe")
+	}
+	s.must(t, "exec", vm, "test", "-d", "/work/repo/.git")
+	offline()
+	s.must(t, "exec", "-d", vm, "node", "-e", `require("node:http").createServer((_,r)=>r.end("ready")).listen(`+s.port+`,"127.0.0.1")`)
+	client := http.Client{Timeout: 2 * time.Second}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(150 * time.Millisecond) {
+		if r, err := client.Get("http://127.0.0.1:" + s.port + "/"); err == nil {
+			body, err := io.ReadAll(io.LimitReader(r.Body, 10))
+			r.Body.Close()
+			if err == nil && string(body) == "ready" {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("application not reachable")
+		}
+	}
+	status(active)
+	// No sync here: the orderly stop has to save the last write.
+	s.must(t, "exec", vm, "sh", "-c", "touch /home/node/temporary; echo mine >/work/repo/change")
+	c.press(t, "\x03")
+	finish(c, "\n")
+	if err := s.require(t.Context(), "vm"); !errors.Is(err, missing) {
+		t.Fatalf("VM still present or unknown: %v", err)
+	}
+	status(saved)
+	t.Logf("VM offline, app reachable on 127.0.0.1:%s, VM removed after Ctrl+C, code kept", s.port)
+
+	reopened := func() *console {
+		t.Helper()
+		c := step("open")
+		s.must(t, "exec", vm, "sh", "-c", `test "$(cat /work/repo/change)" = mine && test ! -e /home/node/temporary`)
+		offline()
+		return c
+	}
+	c = reopened()
+	c.cmd.Process.Kill()
+	c.end(t)
+	// A known limit: the log command survives kill -9 and does nothing. The test must not leave it behind.
+	if err := exec.Command("/usr/bin/pkill", "-f", "^container logs --follow "+vm+"$").Run(); err != nil {
+		t.Error("no log command of the killed session:", err)
+	}
+	status(interrupted)
+	finish(step("clean"), "y\n")
+	status(saved)
+	t.Log("change kept, home directory new, killed session cleaned")
+
+	// Apple container can finish a start after kill -9 and clean.
+	s.must(t, append(append([]string{"run", "-d", "--progress", "none", "--name", vm, "--network", "none", "--cap-drop", "ALL", "-v", s.name("work") + ":/work"}, s.labels("vm")...), imageTag(), "sleep", "600")...)
+	status(interrupted)
+	finish(step("clean"), "y\n")
+	status(saved)
+	c = reopened()
+	c.press(t, "\x03")
+	finish(c, "y\n")
+	for _, role := range []string{"vm", "fetch", "work"} {
+		if err := s.require(t.Context(), role); !errors.Is(err, missing) {
+			t.Fatalf("%s still present or unknown: %v", role, err)
+		}
+	}
+	if _, err := os.Stat(s.file()); !os.IsNotExist(err) {
+		t.Fatal("state file remains")
+	}
+	t.Log("late VM cleaned, code still there, everything deleted after the answer y")
+}

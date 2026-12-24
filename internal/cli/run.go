@@ -1,0 +1,288 @@
+package cli
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+	"unsafe"
+
+	"github.com/rapaglaz/clonejail/image"
+)
+
+const scripts = "/opt/clonejail/"
+
+var probeLimit = time.Minute // tests shorten it
+
+func imageTag() string {
+	h := sha256.New()
+	files, _ := image.Files.ReadDir(".")
+	for _, file := range files {
+		data, _ := image.Files.ReadFile(file.Name())
+		fmt.Fprintf(h, "%s\x00%s\x00", file.Name(), data)
+	}
+	return fmt.Sprintf("clonejail:%x", h.Sum(nil)[:6])
+}
+
+type signalled struct{ os.Signal }
+
+func (s signalled) Error() string { return "stopped by signal: " + s.String() }
+
+// stops tells the first signal from the second one: the first ends the session, the second answers the question with no.
+type stops struct{ first, second context.Context }
+
+func watchSignals() (stops, func()) {
+	signals := make(chan os.Signal, 4)
+	// SIGPIPE means a closed stdout or stderr. On macOS, Go drops the one of a socket, so a closed browser tab is no signal.
+	signal.Notify(signals, os.Interrupt, syscall.SIGHUP, syscall.SIGTERM, syscall.SIGPIPE)
+	first, stopFirst := context.WithCancelCause(context.Background())
+	second, stopSecond := context.WithCancel(context.Background())
+	go func() {
+		stopFirst(signalled{<-signals})
+		<-signals
+		stopSecond()
+	}()
+	return stops{first, second}, func() { signal.Stop(signals) }
+}
+
+func (s stops) byCtrlC() bool { return context.Cause(s.first) == signalled{os.Interrupt} }
+
+func (s session) interactive() bool { return isTerminal(s.in) && s.out.tty }
+
+// ask returns false when there is no answer: on a signal and at the end of the input. Enter is an empty answer.
+func (s session) ask(ctx context.Context, question string) (string, bool) {
+	if file, ok := s.in.(*os.File); ok && isTerminal(file) {
+		// Keys pressed before the question are not an answer to it.
+		queue := int32(1) // FREAD
+		_, _, _ = syscall.Syscall(syscall.SYS_IOCTL, file.Fd(), syscall.TIOCFLUSH, uintptr(unsafe.Pointer(&queue)))
+	}
+	fmt.Fprint(s.out, question)
+	answer := make(chan string, 1)
+	ended := make(chan struct{})
+	go func() {
+		var line []byte
+		for buf := make([]byte, 1); len(line) < 100; {
+			if n, err := s.in.Read(buf); err != nil || n == 0 {
+				close(ended)
+				return
+			}
+			if buf[0] == '\n' {
+				break
+			}
+			line = append(line, buf[0])
+		}
+		answer <- strings.TrimSpace(string(line))
+	}()
+	select {
+	case text := <-answer:
+		return text, true
+	case <-ended:
+	case <-ctx.Done():
+	}
+	fmt.Fprintln(s.out)
+	return "", false
+}
+
+func (s session) available(ctx context.Context) error {
+	if err := s.container(ctx, short, io.Discard, "system", "status"); err != nil {
+		return fmt.Errorf("%w\nStart the service with: container system start", err)
+	}
+	return nil
+}
+
+// hasImage reads a list, because "image inspect" gives the same status for a missing image and for other errors.
+func (s session) hasImage(ctx context.Context) (bool, error) {
+	var list strings.Builder
+	if err := s.container(ctx, short, &list, "image", "list", "--quiet"); err != nil {
+		if ctx.Err() != nil {
+			err = context.Cause(ctx)
+		}
+		return false, fmt.Errorf("cannot check the image: %w", err)
+	}
+	return slices.Contains(strings.Fields(list.String()), imageTag()), nil
+}
+
+const licenseNotice = `
+┌─ LICENSE ─────────────────────────────────────────────┐
+│ The image contains VS Code Server from Microsoft.     │
+│ Read the license before you accept it:                │
+│ https://code.visualstudio.com/license/server          │
+└───────────────────────────────────────────────────────┘
+`
+
+// license treats Enter as yes. This is safe only because ask discards keys pressed earlier and a real person has to
+// be there: without a terminal the answer is always no.
+func (s session) license(ctx context.Context) error {
+	refused := errors.New("license not accepted, nothing downloaded")
+	if !s.interactive() {
+		return fmt.Errorf("%w\nThe question about the license of VS Code Server needs a terminal", refused)
+	}
+	fmt.Fprint(s.out, s.out.paint(yellow, licenseNotice))
+	answer, ok := s.ask(ctx, "Accept the license and build the image? [Y/n] ")
+	if !ok || !slices.Contains([]string{"", "y", "yes"}, strings.ToLower(answer)) {
+		return refused
+	}
+	return nil
+}
+
+// build needs the accepted license.
+func (s session) build(ctx context.Context, options ...string) error {
+	dir, err := os.MkdirTemp("", "clonejail-build-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	if err = os.CopyFS(dir, image.Files); err != nil {
+		return err
+	}
+	var list strings.Builder
+	if err = s.container(ctx, short, &list, "list", "--quiet"); err != nil {
+		return err
+	}
+	args := slices.Concat([]string{"build", "--progress", "plain"}, options, []string{"-t", imageTag(), dir})
+	err = s.container(ctx, 15*time.Minute, terminal{s.out}, args...)
+	if !slices.Contains(strings.Fields(list.String()), "buildkit") {
+		var left error
+		for _, action := range []string{"stop", "delete"} {
+			left = errors.Join(left, s.container(context.Background(), short, terminal{s.out}, "builder", action))
+		}
+		if left != nil {
+			// Not a result of the build: the tag can already point to the new image.
+			s.out.warn("The image builder could not be removed: %v", left)
+		}
+	}
+	return err
+}
+
+// update keeps the tag, so the current image stays in use until the new one is complete.
+func (s session) update(ctx context.Context) error {
+	if err := s.available(ctx); err != nil {
+		return err
+	}
+	err := s.license(ctx)
+	if err == nil {
+		err = s.build(ctx, "--no-cache", "--pull")
+	}
+	if err != nil {
+		return fmt.Errorf("the image was not updated: %w", err)
+	}
+	s.out.done("Image updated. Saved sessions use it from the next open.")
+	return nil
+}
+
+func (s session) launch(ctx context.Context, role string, limit time.Duration, out io.Writer, args ...string) error {
+	if err := s.require(ctx, "work"); err != nil {
+		return err
+	}
+	common := []string{"run", "--progress", "none", "--name", s.name(role), "--cap-drop", "ALL", "-m", "4g", "-v", s.name("work") + ":/work"}
+	return s.container(ctx, limit, out, slices.Concat(common, s.labels(role), args)...)
+}
+
+func (s session) download(ctx context.Context) error {
+	if err := s.container(ctx, short, io.Discard, slices.Concat([]string{"volume", "create", "-s", "20G"}, s.labels("work"), []string{s.name("work")})...); err != nil {
+		return err
+	}
+	if err := s.launch(ctx, "fetch", 20*time.Minute, &vmLog{out: s.out}, "--user", "root", "--cap-add", "CHOWN", "--cap-add", "NET_ADMIN", "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "SETPCAP",
+		"--entrypoint", scripts+"guard.sh", imageTag(), scripts+"fetch.sh", s.url); err != nil {
+		return err
+	}
+	return s.remove(ctx, "fetch")
+}
+
+// start downloads the code of a new session. Until the state file says ready, a failure deletes everything.
+func (s session) start(stop stops) error {
+	if err := s.available(stop.first); err != nil {
+		return err
+	}
+	found, err := s.hasImage(stop.first)
+	if err != nil {
+		return err
+	}
+	if !found {
+		if err := s.license(stop.first); err != nil {
+			return err
+		}
+		if err := s.build(stop.first); err != nil {
+			return err
+		}
+	}
+	f, err := s.create()
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	fmt.Fprintf(s.out, "Session %s, VM %s\n", s.title(), s.name("vm"))
+	if err := s.download(stop.first); err != nil {
+		if stop.first.Err() != nil {
+			err = context.Cause(stop.first)
+		}
+		return errors.Join(fmt.Errorf("download not finished: %w", err), s.deleteAll())
+	}
+	if err := mark(f, ready); err != nil {
+		return fmt.Errorf("cannot save the state of %s, not opened, the code is kept: %w\nTry: clonejail open %s", s.title(), err, s.title())
+	}
+	s.out.done("Code downloaded")
+	return s.edit(stop)
+}
+
+// edit runs the VM without a network. From here only the answer "y" deletes the code.
+func (s session) edit(stop stops) error {
+	err := s.runVM(stop.first)
+	if err != nil && stop.first.Err() != nil {
+		err = context.Cause(stop.first)
+	}
+	if failed := s.removeVMs(); failed != nil {
+		return errors.Join(err, failed)
+	}
+	s.out.done("VM deleted")
+	if stop.byCtrlC() && stop.second.Err() == nil && s.interactive() {
+		if answer, _ := s.ask(stop.second, "Delete the code too? [y/N] "); answer == "y" {
+			if failed := s.deleteAll(); failed != nil {
+				return errors.Join(err, failed)
+			}
+			s.out.done("Code deleted")
+			return err
+		}
+	}
+	s.out.done("Code saved. Open it again with: clonejail open %s", s.title())
+	return err
+}
+
+func (s session) runVM(ctx context.Context) error {
+	dir := s.sockets()
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		return err
+	}
+	if err := s.launch(ctx, "vm", 2*time.Minute, io.Discard, "-d", "--init", "--network", "none", "-c", "4", "-e", "CLONEJAIL_TOKEN",
+		"--publish-socket", dir+"/web.sock:/run/clonejail/web.sock", "--publish-socket", dir+"/app.sock:/run/clonejail/app.sock",
+		imageTag(), scripts+"start.sh", "repo", s.port); err != nil {
+		return err
+	}
+	if err := s.require(ctx, "vm"); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	followed := make(chan struct{})
+	// The log must be silent before a question appears.
+	defer func() { cancel(); <-followed }()
+	go func() {
+		defer close(followed)
+		_ = s.container(ctx, 24*time.Hour, &vmLog{out: s.out, token: s.token}, "logs", "--follow", s.name("vm"))
+		if ctx.Err() == nil {
+			s.out.warn("The log of the VM ended, the session continues.")
+		}
+	}()
+	var probe strings.Builder
+	if err := s.container(ctx, probeLimit, &vmLog{out: s.out, copy: &probe}, "exec", s.name("vm"), "node", scripts+"probe.js"); err != nil || !strings.Contains(probe.String(), "ok   no network interface") {
+		return errors.Join(errors.New("isolation check failed"), err)
+	}
+	s.out.done("Isolation checked")
+	return s.serve(ctx)
+}

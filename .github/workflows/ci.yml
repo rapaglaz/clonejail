@@ -32,5 +32,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: mise install
-      - name: Checks
+      # The owner must accept the VS Code Server license before any image build.
+      - name: Check CLI and scripts without building the image
         run: mise run check

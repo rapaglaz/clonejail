@@ -1,0 +1,594 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+const sample = "https://example.com/o/x"
+
+func TestMain(m *testing.M) {
+	if dir := os.Getenv("CJ_FAKE"); dir != "" {
+		switch filepath.Base(os.Args[0]) {
+		case "container", "open":
+			os.Exit(fake(dir, os.Args[1:]))
+		}
+		if os.Getenv("CJ_CHILD") != "" {
+			watchInterval = 50 * time.Millisecond
+			if os.Getenv("CJ_FAULT") == "slow-probe" {
+				probeLimit = 3 * time.Second
+			}
+			os.Exit(Run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+		}
+	}
+	os.Exit(m.Run())
+}
+
+func read(path string) string { b, _ := os.ReadFile(path); return string(b) }
+
+func write(path, text string) {
+	if err := os.WriteFile(path, []byte(text), 0600); err != nil {
+		panic(err)
+	}
+}
+
+// Resources of the fake are files: containers/<name> and volumes/<name> with the labels as JSON.
+func fakePath(id string) string {
+	if strings.HasSuffix(id, "-work") {
+		return "volumes/" + id
+	}
+	return "containers/" + id
+}
+
+func fake(dir string, args []string) int {
+	if err := os.Chdir(dir); err != nil {
+		panic(err)
+	}
+	call := strings.Join(args, " ")
+	f, err := os.OpenFile("calls", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Fprintln(f, call)
+	f.Close()
+	fault := os.Getenv("CJ_FAULT")
+	hang := func() {
+		write(fmt.Sprintf("pid-%d", os.Getpid()), "")
+		time.Sleep(2 * time.Minute)
+	}
+	pause := func(stage string) {
+		if fault == "hang-"+stage {
+			write("waiting", stage)
+			hang()
+		}
+	}
+	last := args[len(args)-1]
+	if filepath.Base(os.Args[0]) == "open" {
+		write("opened", last)
+		return 0
+	}
+	switch {
+	case call == "system status":
+		if fault == "off" {
+			return 1
+		}
+	case call == "image list --quiet":
+		pause("image")
+		if fault == "image-error" {
+			return 1
+		}
+		fmt.Println("clonejail:another")
+		if fault != "absent" {
+			fmt.Println(imageTag())
+		}
+	case call == "list --quiet":
+		if fault == "builder" {
+			fmt.Println("buildkit")
+		}
+	case args[0] == "build":
+		for _, file := range []string{"Dockerfile", "guard.sh", "fetch.sh", "start.sh", "bridge.js", "probe.js"} {
+			if read(filepath.Join(last, file)) == "" {
+				return 3
+			}
+		}
+		if fault == "build" {
+			return 1
+		}
+	case args[0] == "builder":
+		if fault == "builder-stays" {
+			return 1
+		}
+	case args[0] == "run" || strings.HasPrefix(call, "volume create "):
+		labels := map[string]string{}
+		for i, arg := range args {
+			if arg == "--label" {
+				key, value, _ := strings.Cut(args[i+1], "=")
+				labels[key] = value
+			}
+		}
+		role, owner := labels["clonejail.role"], labels["clonejail.owner"]
+		if owner == "" || role == "" {
+			return 4
+		}
+		id := "clonejail-" + owner + "-" + role
+		if role == "work" && id != last || role != "work" && !strings.Contains(call, "--name "+id+" ") {
+			return 5
+		}
+		// The state must be saved before the step that depends on it.
+		content := read(filepath.Join(os.Getenv("HOME"), ".local/state/clonejail/sessions", owner))
+		if want := map[string]string{"work": "C", "fetch": "C", "vm": "R"}[role]; content != want {
+			write("unexpected", fmt.Sprintf("%s with the state %q", role, content))
+			return 9
+		}
+		write("owner", owner)
+		if fault == "foreign-"+role {
+			labels["clonejail.owner"] = "foreign"
+		}
+		if fault == "wrong-role-"+role {
+			labels["clonejail.role"] = "other"
+		}
+		text, _ := json.Marshal(labels)
+		write(fakePath(id), string(text))
+		if role == "fetch" {
+			fmt.Print("git\x1b[31m\x07\n")
+			fmt.Fprintln(os.Stderr, "Editor http://127.0.0.1:1/ from stderr")
+			if fault == "download" {
+				return 1
+			}
+		}
+		if role == "vm" {
+			write("token", os.Getenv("CLONEJAIL_TOKEN"))
+			for _, arg := range args {
+				if socket, ok := strings.CutSuffix(arg, ":/run/clonejail/web.sock"); ok {
+					write("socket", socket)
+				}
+			}
+		}
+		pause(role)
+	case call == "volume list --format json" || call == "list --all --format json":
+		if read("probed") != "" || read("list-fault") != "" {
+			switch fault {
+			case "list":
+				return 1
+			case "null":
+				fmt.Println("null")
+				return 0
+			case "missing":
+				fmt.Println(`[{"id":"x"}]`)
+				return 0
+			case "duplicate":
+				fmt.Println(`[{"id":"x","configuration":{"labels":{}}},{"id":"x","configuration":{"labels":{}}}]`)
+				return 0
+			}
+		}
+		kind := "containers"
+		if args[0] == "volume" {
+			kind = "volumes"
+		}
+		rows := []any{map[string]any{"id": "unrelated", "configuration": map[string]any{"labels": map[string]string{}}}}
+		files, _ := os.ReadDir(kind)
+		for _, file := range files {
+			var labels map[string]string
+			if json.Unmarshal([]byte(read(filepath.Join(kind, file.Name()))), &labels) != nil {
+				continue // another fake writes or deletes it now
+			}
+			row := map[string]any{"id": file.Name(), "configuration": map[string]any{"labels": labels}}
+			if kind == "containers" {
+				state := "running"
+				if read("stopped") != "" {
+					state = "stopped"
+				}
+				row["status"] = map[string]any{"state": state}
+			}
+			rows = append(rows, row)
+		}
+		json.NewEncoder(os.Stdout).Encode(rows)
+	case strings.HasPrefix(call, "logs --follow "):
+		fmt.Print("VM says " + os.Getenv("CJ_LOG") + "\n")
+		fmt.Println("token " + read("token"))
+		if fault == "logs" {
+			return 1
+		}
+		hang() // like the real one, also after the end of the VM
+	case args[0] == "exec":
+		write("probed", "yes")
+		pause("probe")
+		if fault == "slow-probe" {
+			hang()
+		}
+		if fault == "empty" {
+			return 0
+		}
+		fmt.Println("ok   no network interface")
+		if slices.Contains([]string{"probe1", "list", "missing", "null", "duplicate", "keep-vm"}, fault) {
+			fmt.Println("FAIL no host directories")
+			return 1
+		}
+		if fault == "probe2" {
+			fmt.Println("??   no name resolution")
+			return 2
+		}
+	case strings.HasPrefix(call, "stop -t 2 "):
+	case args[0] == "delete" || strings.HasPrefix(call, "volume delete "):
+		path := fakePath(last)
+		role := last[strings.LastIndex(last, "-")+1:]
+		if read(path) == "" {
+			write("other", call)
+			return 7
+		}
+		if role != "work" && !strings.Contains(read("calls"), "stop -t 2 "+last+"\n") {
+			write("unexpected", "delete without stop")
+		}
+		if fault == "keep-"+role {
+			return 0
+		}
+		if fault == "hang-"+role || fault == "hang-probe" && role == "vm" {
+			write("removing", role)
+			time.Sleep(250 * time.Millisecond)
+		}
+		if err := os.Remove(path); err != nil {
+			return 6
+		}
+	default:
+		write("unexpected", call)
+		return 8
+	}
+	return 0
+}
+
+type fixture struct{ dir string }
+
+func setup(t *testing.T, fault string) fixture {
+	t.Helper()
+	dir := t.TempDir()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"open", "container"} {
+		if err := os.Symlink(exe, filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"containers", "volumes", "home"} {
+		if err := os.Mkdir(filepath.Join(dir, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("CJ_FAKE", dir)
+	t.Setenv("CJ_FAULT", fault)
+	t.Setenv("PATH", dir)
+	t.Setenv("HOME", filepath.Join(dir, "home"))
+	t.Setenv("GORACE", "atexit_sleep_ms=0")
+	f := fixture{dir}
+	t.Cleanup(func() {
+		for _, key := range []string{"unexpected", "other"} {
+			if got := f.get(key); got != "" {
+				t.Errorf("%s command %q", key, got)
+			}
+		}
+		// A killed session leaves its fake commands behind.
+		pids, _ := filepath.Glob(dir + "/pid-*")
+		for _, path := range pids {
+			var pid int
+			fmt.Sscanf(filepath.Base(path), "pid-%d", &pid)
+			syscall.Kill(pid, syscall.SIGKILL)
+		}
+		if owner := f.get("owner"); owner != "" {
+			os.RemoveAll("/tmp/cj-" + owner)
+		}
+	})
+	return f
+}
+func (f fixture) get(key string) string { return read(f.dir + "/" + key) }
+func (f fixture) forget(keys ...string) {
+	for _, key := range keys {
+		os.Remove(filepath.Join(f.dir, key))
+	}
+}
+
+// left checks the resources of all sessions by role.
+func (f fixture) left(t *testing.T, want ...string) {
+	t.Helper()
+	for _, role := range []string{"vm", "fetch", "work"} {
+		found, _ := filepath.Glob(f.dir + "/*/clonejail-*-" + role)
+		if (len(found) > 0) != slices.Contains(want, role) {
+			t.Errorf("unexpected state of %s, expected %v to remain\n%s", role, want, f.get("calls"))
+		}
+	}
+}
+func (f fixture) wait(t *testing.T, file string) string {
+	t.Helper()
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(15 * time.Millisecond) {
+		if s := f.get(file); s != "" {
+			return s
+		}
+	}
+	t.Fatalf("no %s\n%s", file, f.get("calls"))
+	return ""
+}
+
+func TestArguments(t *testing.T) {
+	f := setup(t, "off")
+	for _, args := range [][]string{{"http://example.com/x"}, {"https://user:pass@example.com/x"}, {"https://example.com/x?token=abc"}, {"https://example.com/x#abc"}, {sample, "--port"}, {sample, "--port", "65536"}, {sample, "--port", "0"}, {sample, "--port", "1023"}, {sample, "--port", "x"}, {sample, "--ssh"}} {
+		if status, _, _ := run(args...); status != 2 {
+			t.Errorf("accepted %q", args)
+		}
+	}
+	if f.get("calls") != "" {
+		t.Fatal("engine called for invalid arguments")
+	}
+	if status, _, msg := run(sample); status != 1 || !strings.Contains(msg, "container system start") || f.get("calls") != "system status\n" {
+		t.Fatal(status, msg, f.get("calls"))
+	}
+}
+
+// Enter accepts, so without a terminal the answer must be no. The input of the child is not even read.
+func TestLicenseRefused(t *testing.T) {
+	f := setup(t, "absent")
+	cmd, _ := f.child(t, "4200")
+	if err := cmd.Wait(); err == nil || f.get("owner") != "" || f.states() != "" || strings.Contains(f.get("calls"), "build") || !strings.Contains(f.get("calls"), "image list") {
+		t.Fatal(err, f.get("calls"))
+	}
+}
+
+func TestBuilder(t *testing.T) {
+	for _, fault := range []string{"builder", "build", "new", "builder-stays"} {
+		t.Run(fault, func(t *testing.T) {
+			f := setup(t, fault)
+			var out strings.Builder
+			s := session{out: newScreen(&out)}
+			err := s.build(t.Context())
+			if strings.Contains(out.String(), "builder could not be removed") != (fault == "builder-stays") {
+				t.Fatal(out.String())
+			}
+			if (err != nil) != (fault == "build") || strings.Contains(f.get("calls"), "builder stop\nbuilder delete") != (fault != "builder") {
+				t.Fatal(err, f.get("calls"))
+			}
+		})
+	}
+}
+
+func TestFailures(t *testing.T) {
+	for _, fault := range []string{"download", "probe1", "probe2", "empty", "foreign-vm", "foreign-work", "wrong-role-work", "list", "missing", "null", "duplicate", "keep-vm", "keep-fetch"} {
+		t.Run(fault, func(t *testing.T) {
+			f := setup(t, fault)
+			status, out, msg := run(sample)
+			calls := f.get("calls")
+			if status != 1 || strings.Contains(out, "?tkn=") || f.get("opened") != "" || strings.ContainsAny(out+msg, "\x1b\x07") {
+				t.Fatal(status, out, msg, calls)
+			}
+			switch fault {
+			case "download", "keep-fetch", "foreign-work", "wrong-role-work":
+				if strings.Contains(calls, "--network none") {
+					t.Fatal("started after incomplete download", calls)
+				}
+				if fault == "download" {
+					f.left(t)
+					if f.states() != "" {
+						t.Fatal("state file remains", f.states())
+					}
+					return
+				}
+				if f.states() != "C" {
+					t.Fatal("state of an incomplete download", f.states())
+				}
+				if fault == "keep-fetch" {
+					f.left(t, "fetch", "work")
+					return
+				}
+				if strings.Contains(calls, "run ") || strings.Contains(calls, "volume delete") {
+					t.Fatal("used foreign volume")
+				}
+				f.left(t, "work")
+			case "probe1", "probe2", "empty":
+				if !strings.Contains(msg, "isolation check failed") || !strings.Contains(out, "vm │ git[31m") {
+					t.Fatal(msg, out)
+				}
+				f.left(t, "work")
+				if f.states() != "R" {
+					t.Fatal("downloaded code not saved", f.states())
+				}
+			default:
+				if !strings.Contains(msg, "VM may still be running") || !strings.Contains(msg, "container delete --force clonejail-"+f.get("owner")+"-vm") || strings.Contains(calls, "volume delete") {
+					t.Fatal(msg, calls)
+				}
+				if fault == "foreign-vm" && f.get("probed") != "" {
+					t.Fatal("used foreign VM")
+				}
+				f.left(t, "vm", "work")
+			}
+		})
+	}
+}
+
+// child runs a session without a terminal.
+func (f fixture) child(t *testing.T, port string) (*exec.Cmd, *bytes.Buffer) {
+	t.Helper()
+	exe, _ := os.Executable()
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	cmd := exec.CommandContext(ctx, exe, sample, "--port", port)
+	cmd.Env = append(os.Environ(), "CJ_CHILD=1")
+	cmd.Stdin = strings.NewReader("\n")
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Start(); err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cancel()
+		if cmd.ProcessState == nil {
+			cmd.Wait()
+		}
+	})
+	return cmd, &out
+}
+
+func freePort(t *testing.T) string {
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return fmt.Sprint(l.Addr().(*net.TCPAddr).Port)
+}
+
+func TestInterrupt(t *testing.T) {
+	for _, role := range []string{"fetch", "vm", "probe"} {
+		t.Run(role, func(t *testing.T) {
+			f := setup(t, "hang-"+role)
+			port := freePort(t)
+			cmd, out := f.child(t, port)
+			f.wait(t, "waiting")
+			l, err := net.Listen("tcp4", "127.0.0.1:"+port)
+			if err != nil {
+				t.Fatal("app port opened before verification", err)
+			}
+			defer l.Close()
+			cmd.Process.Signal(os.Interrupt)
+			f.wait(t, "removing")
+			cmd.Process.Signal(os.Interrupt)
+			if err := cmd.Wait(); err == nil || strings.Contains(out.String(), "?tkn=") || f.get("opened") != "" {
+				t.Fatal(err, out)
+			}
+			// Only code that was downloaded completely is worth keeping.
+			if role == "fetch" {
+				f.left(t)
+			} else {
+				f.left(t, "work")
+			}
+		})
+	}
+}
+
+func TestProbeTimeout(t *testing.T) {
+	f := setup(t, "slow-probe")
+	cmd, out := f.child(t, freePort(t))
+	if err := cmd.Wait(); err == nil || !strings.Contains(out.String(), "deadline exceeded") || strings.Contains(out.String(), "?tkn=") {
+		t.Fatal(err, out)
+	}
+	f.left(t, "work")
+}
+
+// editor plays the servers in the VM. The sockets close with the test.
+func (f fixture) editor(t *testing.T) (socket, token string) {
+	t.Helper()
+	socket = f.wait(t, "socket")
+	token = f.get("token")
+	if token == "" || len(socket) >= 104 {
+		t.Fatal("missing token or long socket")
+	}
+	for _, path := range []string{socket, filepath.Join(filepath.Dir(socket), "app.sock")} {
+		l, err := net.Listen("unix", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { l.Close() })
+		go http.Serve(l, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if path == socket && r.URL.Query().Get("tkn") != token {
+				w.WriteHeader(403)
+				return
+			}
+			fmt.Fprint(w, "ready")
+		}))
+	}
+	return socket, token
+}
+
+func TestSession(t *testing.T) {
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
+		t.Run(sig.String(), func(t *testing.T) {
+			f := setup(t, "")
+			port := freePort(t)
+			cmd, out := f.child(t, port)
+			socket, token := f.editor(t)
+			link := f.wait(t, "opened")
+			calls := f.get("calls")
+			for _, part := range []string{"--entrypoint /opt/clonejail/guard.sh", "--network none", "--cap-drop ALL", "-e CLONEJAIL_TOKEN", "/opt/clonejail/start.sh repo " + port, "--incognito --new-window", "/opt/clonejail/probe.js", "logs --follow clonejail-"} {
+				if !strings.Contains(calls, part) {
+					t.Fatal(part, calls)
+				}
+			}
+			if strings.Contains(calls, token) || strings.Contains(calls, "--ssh") || strings.Contains(link, "?tkn=") {
+				t.Fatal("token or SSH in arguments")
+			}
+			client := http.Client{Timeout: 2 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+			for _, url := range []string{link, "http://127.0.0.1:" + port + "/"} {
+				r, err := client.Get(url)
+				if err != nil {
+					t.Fatal(err)
+				}
+				r.Body.Close()
+				if url == link && (r.StatusCode != 302 || !strings.HasSuffix(r.Header.Get("Location"), "?tkn="+token)) || url != link && r.StatusCode != 200 {
+					t.Fatal(url, r.Status)
+				}
+			}
+			if r, err := client.Get(link); err == nil {
+				r.Body.Close()
+				if r.StatusCode == 302 {
+					t.Fatal("link worked twice")
+				}
+			}
+			cmd.Process.Signal(sig)
+			if err := cmd.Wait(); err != nil || !strings.Contains(out.String(), "Editor http://127.0.0.1:") || strings.Contains(out.String(), "[y/N]") {
+				t.Fatal(err, out)
+			}
+			f.left(t, "work")
+			if f.states() != "R" {
+				t.Fatal("code not saved", f.states())
+			}
+			if _, err := os.Stat(filepath.Dir(socket)); !os.IsNotExist(err) {
+				t.Fatal("socket directory remains")
+			}
+		})
+	}
+}
+
+func TestEditor(t *testing.T) {
+	for _, test := range []struct {
+		without, with int
+		ok            bool
+	}{{403, 200, true}, {403, 302, true}, {200, 200, false}, {403, 401, false}, {302, 200, false}} {
+		t.Run(fmt.Sprintf("%d-%d", test.without, test.with), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Query().Get("tkn") == "test" {
+					w.WriteHeader(test.with)
+					return
+				}
+				w.WriteHeader(test.without)
+			}))
+			defer server.Close()
+			if err := reachable(t.Context(), server.URL, server.URL+"/?tkn=test"); (err == nil) != test.ok {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestTerminal(t *testing.T) {
+	var out strings.Builder
+	w := terminal{&out}
+	for _, part := range []string{"Hello\tZoé\n", "\x1b[31m\x00\a\r\u009b\u202e", "\xf0", "\x9f\x98\x8a", "\xc2", "\x9b"} {
+		if n, err := io.WriteString(w, part); err != nil || n != len(part) {
+			t.Fatal(n, err)
+		}
+	}
+	if got := out.String(); got != "Hello\tZoé\n[31m" {
+		t.Fatalf("unsafe output %q", got)
+	}
+}

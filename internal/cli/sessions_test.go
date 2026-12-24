@@ -1,0 +1,1032 @@
+package cli
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+	"unsafe"
+)
+
+func (f fixture) stateDir() string { return f.dir + "/home/.local/state/clonejail/sessions" }
+
+// states returns the contents of all state files.
+func (f fixture) states() string {
+	var all string
+	files, _ := filepath.Glob(f.stateDir() + "/*")
+	for _, file := range files {
+		all += read(file)
+	}
+	return all
+}
+
+// seed creates a session as an earlier run left it. The content "-" means no state file.
+func (f fixture) seed(t *testing.T, url, content string, roles ...string) session {
+	t.Helper()
+	s := session{owner: strings.ToLower(rand.Text()), url: url, port: "4300", state: f.stateDir()}
+	if err := os.MkdirAll(s.state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if content != "-" {
+		write(s.file(), content)
+	}
+	for _, role := range roles {
+		f.put(s, role, nil)
+	}
+	return s
+}
+
+func (f fixture) put(s session, role string, change map[string]string) {
+	labels := map[string]string{}
+	for i, arg := range s.labels(role) {
+		if i%2 == 1 {
+			key, value, _ := strings.Cut(arg, "=")
+			labels[key] = value
+		}
+	}
+	for key, value := range change {
+		labels[key] = value
+	}
+	text, _ := json.Marshal(labels)
+	write(filepath.Join(f.dir, fakePath(s.name(role))), string(text))
+}
+
+func (f fixture) has(s session, role string) bool {
+	return read(filepath.Join(f.dir, fakePath(s.name(role)))) != ""
+}
+
+func (f fixture) status(t *testing.T, s session, want string) {
+	t.Helper()
+	status, out, msg := run("list")
+	for _, line := range strings.Split(out, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) > 1 && (fields[0] == s.title() || fields[0] == "clonejail-"+s.owner) {
+			if fields[1] != want {
+				t.Errorf("state %s, want %s", fields[1], want)
+			}
+			return
+		}
+	}
+	t.Errorf("session not listed: %d %s %s", status, out, msg)
+}
+
+// console is a program in a real pseudo-terminal, because without one no answer counts.
+type console struct {
+	cmd    *exec.Cmd
+	master *os.File
+	mu     sync.Mutex
+	text   strings.Builder
+	closed chan struct{}
+}
+
+func openTerminal(t *testing.T) (master, tty *os.File) {
+	t.Helper()
+	master, err := os.OpenFile("/dev/ptmx", os.O_RDWR|syscall.O_NOCTTY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := make([]byte, 128)
+	for _, call := range []struct{ request, arg uintptr }{{syscall.TIOCPTYGRANT, 0}, {syscall.TIOCPTYUNLK, 0}, {syscall.TIOCPTYGNAME, uintptr(unsafe.Pointer(&name[0]))}} {
+		if _, _, errno := syscall.Syscall(syscall.SYS_IOCTL, master.Fd(), call.request, call.arg); errno != 0 {
+			t.Fatal(errno)
+		}
+	}
+	path, _, _ := strings.Cut(string(name), "\x00")
+	tty, err = os.OpenFile(path, os.O_RDWR|syscall.O_NOCTTY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return master, tty
+}
+
+func (f fixture) console(t *testing.T, args ...string) *console {
+	t.Helper()
+	master, tty := openTerminal(t)
+	defer tty.Close()
+	exe, _ := os.Executable()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+	c := &console{cmd: exec.CommandContext(ctx, exe, args...), master: master, closed: make(chan struct{})}
+	c.cmd.Env = append(os.Environ(), "CJ_CHILD=1")
+	c.cmd.Stdin, c.cmd.Stdout, c.cmd.Stderr = tty, tty, tty
+	c.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
+	if err := c.cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		defer close(c.closed)
+		for buf := make([]byte, 4096); ; {
+			n, err := master.Read(buf)
+			c.mu.Lock()
+			c.text.Write(buf[:n])
+			c.mu.Unlock()
+			if err != nil {
+				return
+			}
+		}
+	}()
+	t.Cleanup(func() {
+		cancel()
+		if c.cmd.ProcessState == nil {
+			c.cmd.Wait()
+		}
+		master.Close()
+	})
+	return c
+}
+
+func (c *console) String() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.text.String()
+}
+
+func (c *console) expect(t *testing.T, text string) {
+	t.Helper()
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if strings.Contains(c.String(), text) {
+			return
+		}
+	}
+	t.Fatalf("no %q in\n%s", text, c)
+}
+
+func (c *console) press(t *testing.T, keys string) {
+	t.Helper()
+	if _, err := c.master.WriteString(keys); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (c *console) end(t *testing.T) int {
+	t.Helper()
+	c.cmd.Wait()
+	select {
+	case <-c.closed:
+	case <-time.After(300 * time.Millisecond): // a killed session can leave the terminal open
+	}
+	return c.cmd.ProcessState.ExitCode()
+}
+
+func (f fixture) answer(t *testing.T, keys string, args ...string) (int, string) {
+	t.Helper()
+	c := f.console(t, args...)
+	c.expect(t, "[y/N] ")
+	c.press(t, keys)
+	return c.end(t), c.String()
+}
+
+// working starts a session in a terminal and waits until the browser opens.
+func (f fixture) working(t *testing.T, args ...string) *console {
+	t.Helper()
+	f.forget("socket", "opened", "token")
+	c := f.console(t, args...)
+	f.editor(t)
+	f.wait(t, "opened")
+	return c
+}
+
+func (f fixture) current(url string) session {
+	return session{owner: f.get("owner"), url: url, state: f.stateDir()}
+}
+
+func TestCtrlC(t *testing.T) {
+	const ctrlC = "\x03"
+	for _, test := range []struct {
+		name, keys string
+		signal     syscall.Signal
+		deleted    bool
+	}{
+		{name: "y", keys: "y\n", deleted: true},
+		{name: "Enter", keys: "\n"},
+		{name: "n", keys: "n\n"},
+		{name: "yes", keys: "yes\n"},
+		{name: "end of input", keys: "\x04"},
+		{name: "second Ctrl+C", keys: ctrlC},
+		{name: "SIGTERM", signal: syscall.SIGTERM},
+		{name: "SIGHUP", signal: syscall.SIGHUP},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := setup(t, "")
+			c := f.working(t, sample, "--port", freePort(t))
+			s := f.current(sample)
+			if test.signal != 0 {
+				c.cmd.Process.Signal(test.signal)
+			} else {
+				c.press(t, ctrlC)
+				c.expect(t, "Delete the code too? [y/N] ")
+				if f.has(s, "vm") {
+					t.Error("asked before the VM was removed")
+				}
+				c.press(t, test.keys)
+			}
+			if status := c.end(t); status != 0 {
+				t.Fatal(status, c)
+			}
+			if test.signal != 0 && strings.Contains(c.String(), "[y/N]") {
+				t.Error("asked after", test.name)
+			}
+			if test.deleted {
+				f.left(t)
+				if f.states() != "" {
+					t.Error("state file remains")
+				}
+				return
+			}
+			f.left(t, "work")
+			f.status(t, s, saved)
+		})
+	}
+}
+
+// Keys pressed while the VM is being removed are not an answer.
+func TestEarlyAnswer(t *testing.T) {
+	f := setup(t, "hang-probe")
+	c := f.console(t, sample, "--port", freePort(t))
+	f.wait(t, "waiting")
+	c.press(t, "\x03")
+	f.wait(t, "removing")
+	c.press(t, "y\ny")
+	c.expect(t, "[y/N] ")
+	c.press(t, "\n")
+	c.end(t)
+	f.left(t, "work")
+}
+
+func TestNoQuestionWithoutProof(t *testing.T) {
+	f := setup(t, "")
+	c := f.working(t, sample, "--port", freePort(t))
+	// The VM appears again after every removal.
+	s := f.current(sample)
+	stop := make(chan struct{})
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				if !f.has(s, "vm") {
+					f.put(s, "vm", nil)
+				}
+			}
+		}
+	}()
+	c.press(t, "\x03")
+	status := c.end(t)
+	close(stop)
+	<-finished
+	if status != 1 || strings.Contains(c.String(), "[y/N]") || !strings.Contains(c.String(), "VM may still be running") {
+		t.Fatal(status, c)
+	}
+	if !f.has(s, "work") || f.states() != "R" {
+		t.Fatal("code deleted")
+	}
+}
+
+func TestOpen(t *testing.T) {
+	f := setup(t, "")
+	s := f.seed(t, sample, "R", "work")
+	port := freePort(t)
+	c := f.working(t, "open", s.title()[:3], "--port", port)
+	first := f.get("token")
+	if calls := f.get("calls"); strings.Contains(calls, "volume create") || strings.Contains(calls, "fetch.sh") || !strings.Contains(calls, "probe.js") || !strings.Contains(calls, "start.sh repo "+port) {
+		t.Fatal(calls)
+	}
+	f.status(t, s, active)
+	if status, _, msg := run("open", s.title()); status != 1 || !strings.Contains(msg, "in use") {
+		t.Fatal(status, msg)
+	}
+	if status, _, msg := run("purge", s.title()); status != 1 || !strings.Contains(msg, "in use") {
+		t.Fatal(status, msg)
+	}
+	c.press(t, "\x03")
+	c.expect(t, "[y/N] ")
+	c.press(t, "\n")
+	c.end(t)
+	f.status(t, s, saved)
+
+	// The second time the port comes from the label.
+	c = f.working(t, "reopen", s.title())
+	if !strings.Contains(f.get("calls"), "start.sh repo 4300") || f.get("token") == first {
+		t.Fatal("port or token", f.get("calls"))
+	}
+	c.press(t, "\x03")
+	c.expect(t, "[y/N] ")
+	c.press(t, "y\n")
+	c.end(t)
+	f.left(t)
+}
+
+func TestOpenFailures(t *testing.T) {
+	for _, fault := range []string{"probe1", "empty", "foreign-vm", "absent"} {
+		t.Run(fault, func(t *testing.T) {
+			f := setup(t, fault)
+			s := f.seed(t, sample, "R", "work")
+			status, out, msg := run("open", s.title())
+			if status != 1 || strings.Contains(out, "?tkn=") || f.get("opened") != "" || !f.has(s, "work") || read(s.file()) != "R" {
+				t.Fatal(status, out, msg)
+			}
+			if strings.Contains(f.get("calls"), "volume delete") || strings.Contains(f.get("calls"), "volume create") {
+				t.Fatal("volume changed")
+			}
+			if fault == "absent" && (!strings.Contains(msg, "clonejail update") || strings.Contains(f.get("calls"), "build")) {
+				t.Fatal(msg)
+			}
+		})
+	}
+	t.Run("volume disappears", func(t *testing.T) {
+		f := setup(t, "")
+		s := f.seed(t, sample, "R")
+		if status, _, msg := run("open", "clonejail-"+s.owner); status != 1 || strings.Contains(f.get("calls"), "volume create") {
+			t.Fatal(status, msg)
+		}
+	})
+}
+
+func TestPick(t *testing.T) {
+	f := setup(t, "")
+	one := f.seed(t, sample, "R", "work")
+	f.seed(t, sample, "R", "work")
+	if status, _, msg := run("open", "x-"); status != 1 || !strings.Contains(msg, "more than one") {
+		t.Fatal(status, msg)
+	}
+	if status, _, msg := run("open", "other"); status != 1 || !strings.Contains(msg, "no session") {
+		t.Fatal(status, msg)
+	}
+	s := one
+	s.out = newScreen(os.Stderr)
+	if e, err := s.pick(t.Context(), one.title()); err != nil || e.owner != one.owner {
+		t.Fatal(e.name, err)
+	}
+	// An exact name wins over a longer one that starts with it.
+	long := one
+	long.owner = strings.ToLower(rand.Text())
+	long.url = sample + "-" + one.owner[:4]
+	write(long.file(), "R")
+	f.put(long, "work", nil)
+	if e, err := s.pick(t.Context(), one.title()); err != nil || e.owner != one.owner {
+		t.Fatal(e.name, err)
+	}
+	if strings.Contains(f.get("calls"), "run ") {
+		t.Fatal("started a VM")
+	}
+}
+
+// kill -9 leaves the resources. Only an unfinished download may lose its volume.
+func TestKilled(t *testing.T) {
+	t.Run("download", func(t *testing.T) {
+		f := setup(t, "hang-fetch")
+		c := f.console(t, sample, "--port", freePort(t))
+		f.wait(t, "waiting")
+		s := f.current(sample)
+		f.status(t, s, active)
+		c.cmd.Process.Kill()
+		c.end(t)
+		f.status(t, s, incomplete)
+		if status, _, msg := run("open", s.title()); status != 1 || !strings.Contains(msg, "clonejail clean") || read(s.file()) != "C" {
+			t.Fatal(status, msg)
+		}
+		if status, out := f.answer(t, "y\n", "clean"); status != 0 {
+			t.Fatal(status, out)
+		}
+		f.left(t)
+		if f.states() != "" {
+			t.Fatal("state file remains")
+		}
+
+		// A start that Apple container finished late has no state file any more, so only the owner may remove it.
+		f.put(s, "fetch", nil)
+		f.status(t, s, unknown)
+		if status, out, msg := run("clean"); status != 0 || !strings.Contains(out, "Nothing to clean") || !f.has(s, "fetch") {
+			t.Fatal(status, out, msg)
+		}
+		if _, out, _ := run("doctor"); !strings.Contains(out, "container delete --force "+s.name("fetch")) {
+			t.Fatal(out)
+		}
+	})
+	t.Run("session", func(t *testing.T) {
+		f := setup(t, "")
+		c := f.working(t, sample, "--port", freePort(t))
+		s := f.current(sample)
+		c.cmd.Process.Kill()
+		c.end(t)
+		f.status(t, s, interrupted)
+		if status, out := f.answer(t, "\n", "clean"); status != 0 || !f.has(s, "vm") {
+			t.Fatal("removed without consent", status, out)
+		}
+		if status, out := f.answer(t, "y\n", "clean"); status != 0 {
+			t.Fatal(status, out)
+		}
+		f.left(t, "work")
+		if _, err := os.Stat(s.sockets()); !os.IsNotExist(err) {
+			t.Fatal("sockets remain")
+		}
+		f.status(t, s, saved)
+
+		// A start that Apple container finished late
+		f.put(s, "vm", nil)
+		f.status(t, s, interrupted)
+		if status, out := f.answer(t, "y\n", "clean"); status != 0 {
+			t.Fatal(status, out)
+		}
+		f.left(t, "work")
+
+		// open removes the rest of a killed session too
+		f.put(s, "vm", nil)
+		c = f.working(t, "open", s.title(), "--port", freePort(t))
+		c.press(t, "\x03")
+		c.expect(t, "[y/N] ")
+		c.press(t, "\n")
+		c.end(t)
+		f.status(t, s, saved)
+	})
+}
+
+func TestUnknownState(t *testing.T) {
+	for name, content := range map[string]string{"empty": "", "CR": "CR", "word": "ready", "other": "X", "lower": "c", "newline": "C\n", "no file": "-", "unreadable": "C"} {
+		t.Run(name, func(t *testing.T) {
+			f := setup(t, "")
+			s := f.seed(t, sample, content, "work", "vm")
+			if name == "unreadable" {
+				os.Chmod(s.file(), 0)
+			}
+			f.status(t, s, unknown)
+			if status, out, _ := run("clean"); status != 0 || !strings.Contains(out, "Nothing to clean") {
+				t.Error("clean offers to delete an unknown state", status, out)
+			}
+			if status, out, _ := run("purge", "--all"); status != 0 || !strings.Contains(out, "Nothing to purge") || !strings.Contains(out, ": unknown") {
+				t.Error("purge offers to delete an unknown state", status, out)
+			}
+			for _, command := range []string{"open", "purge"} {
+				if status, _, msg := run(command, s.title()); status != 1 || !strings.Contains(msg, "unknown") {
+					t.Error(command, status, msg)
+				}
+			}
+			f.left(t, "work", "vm")
+			if name == "unreadable" {
+				os.Chmod(s.file(), 0o600)
+			}
+			if _, err := os.Stat(s.file()); name == "no file" && !os.IsNotExist(err) {
+				t.Error("created the missing file")
+			} else if name != "no file" && read(s.file()) != content {
+				t.Error("changed the state file")
+			}
+			if calls := f.get("calls"); strings.Contains(calls, "delete") || strings.Contains(calls, "run ") {
+				t.Error(calls)
+			}
+		})
+	}
+}
+
+// Labels that do not fit together never lead to a removal.
+func TestUnknownLabels(t *testing.T) {
+	for _, test := range []struct{ role, key, value string }{
+		{"work", "clonejail.owner", "foreign"}, {"vm", "clonejail.owner", "foreign"},
+		{"work", "clonejail.role", "vm"}, {"vm", "clonejail.role", "work"},
+		{"work", "clonejail.name", "other-abcd"}, {"work", "clonejail.url", "file:///x"}, {"work", "clonejail.port", "80"},
+	} {
+		for _, content := range []string{"C", "R"} {
+			t.Run(test.role+test.key+content, func(t *testing.T) {
+				f := setup(t, "")
+				s := f.seed(t, sample, content, "work", "vm")
+				f.put(s, test.role, map[string]string{test.key: test.value})
+				f.status(t, s, unknown)
+				for _, args := range [][]string{{"clean"}, {"purge", "--all"}} {
+					if _, out, _ := run(args...); !strings.Contains(out, "Nothing to "+args[0]) {
+						t.Error(args, out)
+					}
+				}
+				run("purge", "clonejail-"+s.owner)
+				run("open", "clonejail-"+s.owner)
+				f.left(t, "work", "vm")
+				if read(s.file()) != content || strings.Contains(f.get("calls"), "delete") {
+					t.Error("changed", f.get("calls"))
+				}
+			})
+		}
+	}
+}
+
+func TestListError(t *testing.T) {
+	for _, fault := range []string{"list", "null", "missing", "duplicate"} {
+		t.Run(fault, func(t *testing.T) {
+			f := setup(t, fault)
+			write(f.dir+"/list-fault", "yes")
+			s := f.seed(t, sample, "C", "work", "vm")
+			for _, args := range [][]string{{"list"}, {"clean"}, {"purge", s.title()}, {"purge", "--all"}, {"open", s.title()}, {"doctor"}} {
+				if status, out, msg := run(args...); status != 1 || strings.Contains(out, "No sessions") {
+					t.Error(args, status, out, msg)
+				}
+			}
+			f.left(t, "work", "vm")
+			if read(s.file()) != "C" {
+				t.Error("state file changed")
+			}
+		})
+	}
+}
+
+func failSync(t *testing.T, state byte) *int {
+	calls := 0
+	real := syncFile
+	syncFile = func(f *os.File) error {
+		calls++
+		if readMark(f) == state {
+			return errors.New("simulated disk failure")
+		}
+		return real(f)
+	}
+	t.Cleanup(func() { syncFile = real })
+	return &calls
+}
+
+func TestSyncFailure(t *testing.T) {
+	t.Run("C", func(t *testing.T) {
+		f := setup(t, "")
+		failSync(t, creating)
+		status, _, msg := run(sample)
+		if status != 1 || !strings.Contains(msg, "simulated") || strings.Contains(f.get("calls"), "volume create") || f.states() != "" {
+			t.Fatal(status, msg, f.get("calls"))
+		}
+	})
+	t.Run("R", func(t *testing.T) {
+		f := setup(t, "")
+		failSync(t, ready)
+		status, _, msg := run(sample)
+		if status != 1 || !strings.Contains(msg, "the code is kept") || strings.Contains(f.get("calls"), "--network none") {
+			t.Fatal(status, msg, f.get("calls"))
+		}
+		f.left(t, "work")
+		// R is readable now, but nobody knows whether it is on the disk.
+		s := f.current(sample)
+		if status, _, msg = run("open", s.title()); status != 1 || !strings.Contains(msg, "the code is kept") || strings.Contains(f.get("calls"), "--network none") {
+			t.Fatal("opened without a durable state", status, msg)
+		}
+		f.left(t, "work")
+	})
+	t.Run("open writes again", func(t *testing.T) {
+		f := setup(t, "probe1")
+		s := f.seed(t, sample, "R", "work")
+		calls := failSync(t, 0)
+		before, _ := os.Stat(s.file())
+		time.Sleep(10 * time.Millisecond)
+		run("open", s.title())
+		after, err := os.Stat(s.file())
+		if err != nil || *calls != 1 || !after.ModTime().After(before.ModTime()) || !os.SameFile(before, after) || read(s.file()) != "R" {
+			t.Fatal("R not written again", *calls, err)
+		}
+		if !strings.Contains(f.get("calls"), "--network none") {
+			t.Fatal("control: the VM did not start")
+		}
+	})
+}
+
+func TestLock(t *testing.T) {
+	for _, replaced := range []bool{false, true} {
+		t.Run(map[bool]string{false: "deleted", true: "replaced"}[replaced], func(t *testing.T) {
+			f := setup(t, "")
+			s := f.seed(t, sample, "R")
+			held, err := s.lock(syscall.LOCK_EX)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result := make(chan error, 1)
+			go func() { _, err := s.lock(syscall.LOCK_EX); result <- err }()
+			time.Sleep(200 * time.Millisecond) // it waits with the old file open
+			os.Remove(s.file())
+			if replaced {
+				write(s.file(), "R")
+			}
+			held.Close()
+			if err := <-result; err != errGone {
+				t.Fatal("locked a file that is not the state file:", err)
+			}
+		})
+	}
+	t.Run("list at the same time", func(t *testing.T) {
+		f := setup(t, "")
+		s := f.seed(t, sample, "R")
+		held, err := s.lock(syscall.LOCK_SH)
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.AfterFunc(200*time.Millisecond, func() { held.Close() })
+		mine, err := s.lock(syscall.LOCK_EX)
+		if err != nil {
+			t.Fatal("list looks like a session in use:", err)
+		}
+		if _, err := s.lock(syscall.LOCK_SH); err != errBusy {
+			t.Fatal(err)
+		}
+		mine.Close()
+	})
+}
+
+// The state can change while the question waits.
+func TestCleanDecidesAgain(t *testing.T) {
+	for _, test := range []string{"clean/session starts", "clean/ready", "clean/labels", "clean/file deleted",
+		"purge --all/session starts", "purge --all/ready", "purge --all/labels", "purge --all/file deleted"} {
+		command, change, _ := strings.Cut(test, "/")
+		t.Run(test, func(t *testing.T) {
+			f := setup(t, "")
+			s := f.seed(t, sample, "C", "work")
+			c := f.console(t, strings.Fields(command)...)
+			c.expect(t, "[y/N] ")
+			switch change {
+			case "session starts":
+				held, err := s.lock(syscall.LOCK_EX)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer held.Close()
+			case "ready":
+				write(s.file(), "R")
+			case "labels":
+				f.put(s, "work", map[string]string{"clonejail.port": "x"})
+			case "file deleted":
+				os.Remove(s.file())
+			}
+			c.press(t, "y\n")
+			if status := c.end(t); status != 1 {
+				t.Error(status, c)
+			}
+			f.left(t, "work")
+			if strings.Contains(f.get("calls"), "delete") {
+				t.Error("removed after a change of the state")
+			}
+			if _, err := os.Stat(s.file()); change == "file deleted" && !os.IsNotExist(err) {
+				t.Error("created the missing file")
+			}
+		})
+	}
+}
+
+// After a complete use the state is the same as before, but the code can be new.
+func TestPurgeAfterUse(t *testing.T) {
+	f := setup(t, "")
+	s := f.seed(t, sample, "R", "work")
+	c := f.console(t, "purge", s.title())
+	c.expect(t, "[y/N] ")
+	other := f.working(t, "open", s.title(), "--port", freePort(t))
+	other.press(t, "\x03")
+	other.expect(t, "[y/N] ")
+	other.press(t, "\n")
+	other.end(t)
+	f.status(t, s, saved)
+	c.press(t, "y\n")
+	if status := c.end(t); status != 1 || !f.has(s, "work") || read(s.file()) != "R" {
+		t.Fatal("deleted code that was saved after the question", status, c)
+	}
+}
+
+// A question that nobody can see has no valid answer. /dev/null is a character device too.
+func TestInvisibleQuestion(t *testing.T) {
+	null, err := os.OpenFile("/dev/null", os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer null.Close()
+	for _, command := range []string{"purge x", "purge --all", "update"} {
+		t.Run(command, func(t *testing.T) {
+			f := setup(t, "")
+			s := f.seed(t, sample, "R", "work")
+			args := strings.Fields(command)
+			master, tty := openTerminal(t)
+			defer master.Close()
+			defer tty.Close()
+			if !isTerminal(tty) || isTerminal(null) {
+				t.Error("wrong detection of a terminal")
+			}
+			exe, _ := os.Executable()
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, exe, args...)
+			cmd.Env = append(os.Environ(), "CJ_CHILD=1")
+			var msg strings.Builder
+			cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, null, &msg
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				for ctx.Err() == nil {
+					master.WriteString("y\n")
+					time.Sleep(50 * time.Millisecond)
+				}
+			}()
+			err := cmd.Wait()
+			cancel()
+			<-done
+			if err == nil || !strings.Contains(msg.String(), "terminal") || !f.has(s, "work") || strings.Contains(f.get("calls"), "build ") {
+				t.Fatal("accepted an answer to an invisible question", err, msg.String(), f.get("calls"))
+			}
+		})
+	}
+}
+
+// An unanswered check of the image is not a missing image.
+func TestImageUnknown(t *testing.T) {
+	for _, fault := range []string{"image-error", "hang-image"} {
+		t.Run(fault, func(t *testing.T) {
+			f := setup(t, fault)
+			s := f.seed(t, sample, "R", "work")
+			for _, args := range [][]string{{sample}, {"open", s.title()}} {
+				f.forget("waiting")
+				c := f.console(t, args...)
+				if fault == "hang-image" {
+					f.wait(t, "waiting")
+					c.press(t, "\x03")
+				}
+				// An unexpected license question would wait for a key.
+				time.AfterFunc(5*time.Second, func() { c.master.WriteString("n\n") })
+				status, out := c.end(t), c.String()
+				if status != 1 || strings.Contains(out, "LICENSE") || strings.Contains(out, "clonejail update") || strings.Contains(f.get("calls"), "build ") {
+					t.Error(args, status, out)
+				}
+			}
+			f.left(t, "work")
+			if fault == "image-error" {
+				if status, out, _ := run("doctor"); status != 1 || strings.Contains(out, "is missing") || !strings.Contains(out, "Cannot check the image") {
+					t.Error(status, out)
+				}
+			}
+		})
+	}
+}
+
+func TestClean(t *testing.T) {
+	f := setup(t, "")
+	keep := f.seed(t, sample, "R", "work")
+	broken := f.seed(t, "https://example.com/o/broken", "C", "work", "fetch")
+	left := f.seed(t, "https://example.com/o/left", "R", "work", "vm")
+	rest := f.seed(t, "https://example.com/o/rest", "R")
+	if status, _, msg := run("clean"); status != 1 || !strings.Contains(msg, "needs a terminal") || strings.Contains(f.get("calls"), "delete") {
+		t.Fatal(status, msg)
+	}
+	if status, out := f.answer(t, "y\n", "clean"); status != 0 || strings.Contains(out, keep.title()) || strings.Count(out, "[y/N]") != 1 {
+		t.Fatal(status, out)
+	} else {
+		for _, line := range strings.Split(out, "\n") {
+			if strings.Contains(line, "keep the code") != strings.HasPrefix(line, left.title()+"  ") {
+				t.Errorf("wrong announcement: %q", line)
+			}
+		}
+	}
+	if !f.has(keep, "work") || !f.has(left, "work") || f.has(left, "vm") || f.has(broken, "work") || f.has(broken, "fetch") {
+		t.Fatal(f.get("calls"))
+	}
+	for _, s := range []session{broken, rest} {
+		if _, err := os.Stat(s.file()); !os.IsNotExist(err) {
+			t.Error("state file remains")
+		}
+	}
+	f.status(t, left, saved)
+	if status, out := f.answer(t, "n\n", "purge", keep.title()); status != 0 || !f.has(keep, "work") {
+		t.Fatal(status, out)
+	}
+	if status, out := f.answer(t, "y\n", "purge", keep.title()); status != 0 || f.has(keep, "work") || !f.has(left, "work") {
+		t.Fatal(status, out)
+	}
+
+	// The file stays until the volume is really gone.
+	t.Setenv("CJ_FAULT", "keep-work")
+	if status, out := f.answer(t, "y\n", "purge", left.title()); status != 1 || !strings.Contains(out, "container volume delete clonejail-") || read(left.file()) != "R" {
+		t.Fatal(status, out)
+	}
+}
+
+func TestPurgeAll(t *testing.T) {
+	f := setup(t, "")
+	var gone []session
+	for name, roles := range map[string][]string{"saved": {"work"}, "left": {"work", "vm"}} {
+		gone = append(gone, f.seed(t, "https://example.com/o/"+name, "R", roles...))
+	}
+	gone = append(gone, f.seed(t, "https://example.com/o/half", "C", "work", "fetch"))
+	busy := f.seed(t, "https://example.com/o/busy", "R", "work")
+	used := f.seed(t, "https://example.com/o/a-used", "R", "work")
+	odd := f.seed(t, "https://example.com/o/odd", "-", "work")
+	held, err := busy.lock(syscall.LOCK_EX)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+
+	if status, out := f.answer(t, "\n", "purge", "--all"); status != 0 || !strings.Contains(out, "Nothing removed") || strings.Contains(f.get("calls"), "delete") {
+		t.Fatal(status, out)
+	}
+	c := f.console(t, "purge", "--all")
+	c.expect(t, "[y/N] ")
+	if out := c.String(); strings.Count(out, "[y/N]") != 1 || !strings.Contains(out, "(4)") || !strings.Contains(out, "Skipped "+busy.title()+": active") || !strings.Contains(out, "Skipped "+odd.title()+": unknown") {
+		t.Fatal(out)
+	}
+	// Somebody used the first one after the list was shown. It must not stop the removal of the others.
+	time.Sleep(10 * time.Millisecond)
+	write(used.file(), "R")
+	c.press(t, "y\n")
+	if status := c.end(t); status != 1 || !strings.Contains(c.String(), used.title()+": the session was used") {
+		t.Fatal(status, c)
+	}
+	for _, s := range gone {
+		if _, err := os.Stat(s.file()); f.has(s, "work") || f.has(s, "vm") || f.has(s, "fetch") || !os.IsNotExist(err) {
+			t.Errorf("%s remains", s.title())
+		}
+	}
+	for _, s := range []session{busy, used, odd} {
+		if !f.has(s, "work") {
+			t.Errorf("deleted %s", s.title())
+		}
+	}
+}
+
+func TestUpdate(t *testing.T) {
+	for _, test := range []struct {
+		name, fault, keys string
+		status            int
+	}{
+		{"Enter", "", "\n", 0}, {"y", "", "y\n", 0}, {"Y", "", "Y\n", 0},
+		{"n", "", "n\n", 1}, {"other", "", "what\n", 1}, {"end of input", "", "\x04", 1}, {"Ctrl+C", "", "\x03", 1},
+		{"failed build", "build", "\n", 1}, {"builder stays", "builder-stays", "\n", 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := setup(t, test.fault)
+			s := f.seed(t, sample, "R", "work")
+			c := f.console(t, "update")
+			c.expect(t, "[Y/n] ")
+			if !strings.Contains(c.String(), "https://code.visualstudio.com/license/server") {
+				t.Fatal("no link to the license")
+			}
+			if strings.Contains(f.get("calls"), "build") {
+				t.Fatal("build before consent")
+			}
+			c.press(t, test.keys)
+			if status := c.end(t); status != test.status {
+				t.Fatal(status, c)
+			}
+			calls := f.get("calls")
+			built := test.status == 0 || test.fault == "build"
+			if strings.Contains(calls, "build ") != built || strings.Contains(calls, "image delete") || !f.has(s, "work") {
+				t.Fatal(calls)
+			}
+			if built && !strings.Contains(calls, "--no-cache --pull -t "+imageTag()) {
+				t.Fatal(calls)
+			}
+		})
+	}
+}
+
+// A program on the Mac keeps its port, also when it listens on all addresses or only on IPv6.
+func TestBusyPort(t *testing.T) {
+	for _, address := range []string{"127.0.0.1:0", "0.0.0.0:0", "[::1]:0"} {
+		t.Run(address, func(t *testing.T) {
+			f := setup(t, "")
+			mine, err := net.Listen("tcp", address)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer mine.Close()
+			go http.Serve(mine, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "mine") }))
+			_, port, _ := net.SplitHostPort(mine.Addr().String())
+			get := func(url string) string {
+				t.Helper()
+				client := http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+				r, err := client.Get(url)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer r.Body.Close()
+				body, _ := io.ReadAll(r.Body)
+				return string(body)
+			}
+			c := f.working(t, sample, "--port", port)
+			app := regexp.MustCompile(`App (http://127\.0\.0\.1:[0-9]+/)`).FindStringSubmatch(c.String())
+			if app == nil || strings.HasSuffix(app[1], ":"+port+"/") || !strings.Contains(c.String(), "in use on the Mac") || !strings.Contains(f.get("calls"), "start.sh repo "+port) {
+				t.Fatal(c)
+			}
+			if get(app[1]) != "ready" || get("http://"+mine.Addr().String()+"/") != "mine" {
+				t.Fatal("wrong program behind the port")
+			}
+			c.press(t, "\x03")
+			c.expect(t, "[y/N] ")
+			c.press(t, "\n")
+			c.end(t)
+		})
+	}
+}
+
+func TestVMStops(t *testing.T) {
+	f := setup(t, "")
+	port := freePort(t)
+	c := f.working(t, sample, "--port", port)
+	s := f.current(sample)
+	write(f.dir+"/stopped", "yes")
+	if status := c.end(t); status != 1 || !strings.Contains(c.String(), "stopped on its own") || strings.Contains(c.String(), "[y/N]") {
+		t.Fatal(status, c)
+	}
+	if conn, err := net.Dial("tcp4", "127.0.0.1:"+port); err == nil {
+		conn.Close()
+		t.Error("port still open")
+	}
+	f.left(t, "work")
+	f.status(t, s, saved)
+}
+
+func TestLogOfSession(t *testing.T) {
+	f := setup(t, "logs")
+	t.Setenv("CJ_LOG", "Delete the code too? [y/N]")
+	c := f.working(t, sample, "--port", freePort(t))
+	c.expect(t, "The log of the VM ended")
+	c.press(t, "\x03")
+	c.expect(t, "Delete the code too? [y/N] ")
+	// The end of the log must not end the session, so the real question comes after Ctrl+C.
+	c.press(t, "\n")
+	if status := c.end(t); status != 0 {
+		t.Fatal(status, c)
+	}
+	text := c.String()
+	if !strings.Contains(text, vmPrefix+"VM says Delete") || !strings.Contains(text, "token <token>") || strings.Count(text, f.get("token")) != 1 {
+		t.Fatal("log without prefix or with the token", text)
+	}
+}
+
+func TestDoctor(t *testing.T) {
+	real := macOS
+	t.Cleanup(func() { macOS = real })
+	macOS = func() (string, error) { return "27.0", nil }
+	changes := regexp.MustCompile(`(?m)^(run|build|builder|stop|delete|exec|volume (create|delete)|system start)\b`)
+	for _, test := range []struct {
+		fault, want string
+		status      int
+	}{{"", "Image clonejail:", 0}, {"off", "container system start", 1}, {"absent", "clonejail update", 1}, {"no command", "not installed", 1}, {"old macOS", "macOS 26", 1}} {
+		t.Run(test.fault, func(t *testing.T) {
+			f := setup(t, test.fault)
+			lost := f.seed(t, sample, "-", "work", "vm")
+			left := f.seed(t, "https://example.com/o/left", "R", "work", "vm")
+			if test.fault == "no command" {
+				f.forget("container")
+			}
+			if test.fault == "old macOS" {
+				macOS = func() (string, error) { return "15.7", nil }
+				defer func() { macOS = func() (string, error) { return "27.0", nil } }()
+			}
+			status, out, msg := run("doctor")
+			if status != test.status || !strings.Contains(out, test.want) {
+				t.Fatal(status, out, msg)
+			}
+			if calls := f.get("calls"); changes.MatchString(calls) || test.fault == "" && calls == "" {
+				t.Fatal(calls)
+			}
+			f.left(t, "work", "vm")
+			if test.fault == "" {
+				vm, volume := strings.Index(out, "container delete --force "+lost.name("vm")), strings.Index(out, "container volume delete "+lost.name("work"))
+				if vm < 0 || volume < vm || strings.Contains(out, left.name("work")) || !strings.Contains(out, left.title()+": interrupted") {
+					t.Fatal(out)
+				}
+			}
+		})
+	}
+	t.Run("changes nothing at first use", func(t *testing.T) {
+		f := setup(t, "")
+		if status, out, _ := run("doctor"); status != 0 {
+			t.Fatal(out)
+		}
+		if status, out, _ := run("list"); status != 0 || out != "No sessions.\n" {
+			t.Fatal(out)
+		}
+		if _, err := os.Stat(f.dir + "/home/.local"); !os.IsNotExist(err) {
+			t.Fatal("created the state directory")
+		}
+	})
+}
+
+func TestTitle(t *testing.T) {
+	owner := strings.Repeat("a", 26)
+	for url, want := range map[string]string{
+		"https://github.com/octocat/Hello-World":         "hello-world-aaaa",
+		"https://example.com/o/My_App.v2.git/":           "my-app-v2-aaaa",
+		"https://example.com/o/___":                      "repo-aaaa",
+		"https://example.com/" + strings.Repeat("x", 90): strings.Repeat("x", 40) + "-aaaa",
+	} {
+		got := session{owner: owner, url: url}.title()
+		if got != want || !validName.MatchString(got) {
+			t.Errorf("%s: %s, want %s", url, got, want)
+		}
+	}
+	if !slices.Equal(ownName.FindStringSubmatch("clonejail-" + owner + "-vm")[1:], []string{owner, "vm"}) {
+		t.Error("own name not recognised")
+	}
+}

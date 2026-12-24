@@ -1,0 +1,139 @@
+package cli
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"regexp"
+	"strings"
+	"sync"
+	"syscall"
+	"unsafe"
+)
+
+const (
+	red, yellow, green, gray = "\x1b[31m", "\x1b[33m", "\x1b[32m", "\x1b[90m"
+	reset                    = "\x1b[0m"
+
+	lineLimit = 1000
+	vmPrefix  = "vm │ "
+)
+
+var (
+	controls = regexp.MustCompile(`[^\t\n\p{L}\p{M}\p{N}\p{P}\p{S} ]`)
+	failures = regexp.MustCompile(`(?i)\b(error|fatal|panic|fail|failed|failure)\b`)
+	warnings = regexp.MustCompile(`(?i)\b(warn|warning)\b`)
+)
+
+func printable(text string) string {
+	return controls.ReplaceAllString(strings.ToValidUTF8(text, ""), "")
+}
+
+// terminal filters the messages of the container command itself. Output of a VM goes through vmLog.
+type terminal struct{ io.Writer }
+
+func (w terminal) Write(p []byte) (int, error) {
+	_, err := io.WriteString(w.Writer, printable(string(p)))
+	return len(p), err
+}
+
+// screen keeps lines whole, because the log of the VM and the messages of the program come at the same time.
+type screen struct {
+	mu         sync.Mutex
+	w          io.Writer
+	tty, color bool
+}
+
+func isTerminal(stream any) bool {
+	file, ok := stream.(*os.File)
+	if !ok {
+		return false
+	}
+	// The mode of the file is not enough: /dev/null is a character device too.
+	var settings syscall.Termios
+	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, file.Fd(), syscall.TIOCGETA, uintptr(unsafe.Pointer(&settings)))
+	return errno == 0
+}
+
+func newScreen(w io.Writer) *screen {
+	tty := isTerminal(w)
+	return &screen{w: w, tty: tty, color: tty && os.Getenv("NO_COLOR") == ""}
+}
+
+func (o *screen) Write(p []byte) (int, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.w.Write(p)
+}
+
+func (o *screen) paint(color, text string) string {
+	if !o.color {
+		return text
+	}
+	return color + text + reset
+}
+
+func (o *screen) say(color, sign, format string, args ...any) {
+	fmt.Fprintln(o, o.paint(color, sign), fmt.Sprintf(format, args...))
+}
+
+func (o *screen) done(format string, args ...any) { o.say(green, "✓", format, args...) }
+func (o *screen) warn(format string, args ...any) { o.say(yellow, "!", format, args...) }
+func (o *screen) fail(format string, args ...any) { o.say(red, "✗", format, args...) }
+
+// vmLog marks every line of a VM. Without the prefix code in the VM could imitate a question or a link of clonejail.
+type vmLog struct {
+	out   *screen
+	token string
+	copy  *strings.Builder // optional, for the answer of the probe
+	line  []byte
+	cut   bool
+}
+
+func (l *vmLog) Write(p []byte) (int, error) {
+	if l.copy != nil {
+		l.copy.Write(p)
+	}
+	for _, b := range p {
+		switch {
+		case b == '\n':
+			l.flush()
+		case len(l.line) < lineLimit:
+			l.line = append(l.line, b)
+		default:
+			l.cut = true
+		}
+	}
+	return len(p), nil
+}
+
+func (l *vmLog) flush() {
+	// First the filter, then the token: a control character inside the token would hide it from the search.
+	text := printable(string(l.line))
+	if l.token != "" {
+		text = strings.ReplaceAll(text, l.token, "<token>")
+	}
+	if l.cut {
+		text += " …"
+	}
+	l.line, l.cut = l.line[:0], false
+	color := gray
+	if failures.MatchString(text) {
+		color = red
+	} else if warnings.MatchString(text) {
+		color = yellow
+	}
+	text = l.out.paint(color, vmPrefix+text)
+	if l.out.tty {
+		// A wrapped line would continue in the first column without the prefix, so wrapping is off for this line.
+		text = "\x1b[?7l" + text + "\x1b[?7h"
+	}
+	io.WriteString(l.out, text+"\n")
+}
+
+// close prints a last line that has no end.
+func (l *vmLog) close() {
+	if len(l.line) > 0 {
+		l.flush()
+	}
+}

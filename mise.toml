@@ -1,10 +1,30 @@
 [tools]
 go = "1.27"
+shellcheck = "0.12.0"
+shfmt = "3.15.0"
 git-cliff = "2.14.2"
 
 [tasks.build]
 description = "Build dist/clonejail"
 run = "go build -trimpath -o dist/clonejail ."
+
+[tasks.install]
+description = "Build, install into ~/.local/bin and install the completions of zsh and fish"
+depends = ["build"]
+# Replace the binary by rename because macOS can kill a running program on overwrite.
+run = '''
+set -eu
+dir="$HOME/.local/bin"
+mkdir -p "$dir"
+tmp="$(mktemp "$dir/.clonejail.XXXXXXXX")"
+trap 'rm -f "$tmp"' EXIT
+install -m 755 dist/clonejail "$tmp"
+mv -f "$tmp" "$dir/clonejail"
+data="$HOME/.local/share"
+mkdir -p "$data/zsh/site-functions" "$data/fish/vendor_completions.d"
+install -m 644 completions/clonejail.zsh "$data/zsh/site-functions/_clonejail"
+install -m 644 completions/clonejail.fish "$data/fish/vendor_completions.d/clonejail.fish"
+'''
 
 [tasks.check]
 description = "Lint and tests, starts no VM"
@@ -12,13 +32,20 @@ depends = ["build"]
 run = [
   "test -z \"$(gofmt -l .)\"",
   "go vet ./...",
-  "go test ./...",
+  "go vet -tags apple ./...",
+  "shellcheck -S style image/*.sh",
+  "shfmt -i 4 -d image/*.sh",
+  "GORACE=atexit_sleep_ms=0 go test -race ./...",
 ]
 
 [tasks.fmt]
 description = "Format the code"
-run = "gofmt -w ."
+run = ["gofmt -w .", "shfmt -i 4 -w image/*.sh"]
 
 [tasks."changelog:preview"]
 description = "Print the notes of the next release without writing files"
 run = "git cliff --unreleased --bump"
+
+[tasks.isolation]
+description = "Test the existing image in real Apple VMs"
+run = "GORACE=atexit_sleep_ms=0 go test -race -count=1 -tags apple -run '^TestApple' -v ./internal/cli"
