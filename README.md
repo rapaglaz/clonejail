@@ -22,6 +22,17 @@ Start the service only if it is stopped. clonejail leaves the service running.
 For zsh, `~/.local/share/zsh/site-functions` must be in `fpath` before `compinit`. The completions offer the names of the sessions.
 To run from the checkout without installation, use `mise run build` and `./dist/clonejail`.
 
+Each [release](https://github.com/rapaglaz/clonejail/releases) contains the built program, without the completions:
+
+```sh
+mkdir -p ~/.local/bin
+gh release download --repo rapaglaz/clonejail --pattern clonejail --output ~/.local/bin/clonejail.new --clobber
+chmod +x ~/.local/bin/clonejail.new
+mv -f ~/.local/bin/clonejail.new ~/.local/bin/clonejail
+```
+
+Do not download it with a browser. macOS can block it then, because it is not notarized by Apple.
+
 Before each image build, read the [VS Code Server license](https://code.visualstudio.com/license/server).
 Enter or `y` accepts it, `n` or Ctrl+C refuses it. Without a terminal the answer is always no. The build downloads the server from Microsoft. The answer is never saved.
 The image stays on the Mac and is reused until its input files change or you run `clonejail update`. Do not publish it.
@@ -95,6 +106,8 @@ Lines of the VM start with `vm │` in the terminal. Text without this prefix co
 Very long lines are cut. `NO_COLOR` turns the colours off. Output of programs that you start in the editor stays in the editor.
 
 ## Security model
+
+Report a vulnerability as described in [SECURITY.md](SECURITY.md).
 
 Treat the repository, its dependencies and configuration as hostile. Trust the Mac, Apple container,
 the local image, the tools in it and other processes of your account.

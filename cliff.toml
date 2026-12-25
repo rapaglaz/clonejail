@@ -1,3 +1,6 @@
+# scripts/release.sh prepends new releases to CHANGELOG.md. The output is deterministic, so a full regeneration
+# is possible after a change of this file.
+
 [changelog]
 body = """
 {% set repo_url = "https://github.com/rapaglaz/clonejail" -%}

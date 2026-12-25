@@ -34,18 +34,22 @@ run = [
   "test -z \"$(gofmt -l .)\"",
   "go vet ./...",
   "go vet -tags apple ./...",
-  "shellcheck -S style image/*.sh",
-  "shfmt -i 4 -d image/*.sh",
+  "shellcheck -S style image/*.sh scripts/*.sh",
+  "shfmt -i 4 -d image/*.sh scripts/*.sh",
   "GORACE=atexit_sleep_ms=0 go test -race -count=1 ./...",
 ]
 
 [tasks.fmt]
 description = "Format the code"
-run = ["gofmt -w .", "shfmt -i 4 -w image/*.sh"]
+run = ["gofmt -w .", "shfmt -i 4 -w image/*.sh scripts/*.sh"]
 
 [tasks."changelog:preview"]
 description = "Print the notes of the next release without writing files"
 run = "git cliff --unreleased --bump"
+
+[tasks."release:prepare"]
+description = "On main: test the image, add the changes to CHANGELOG.md and open the pull request of a release"
+run = "bash scripts/release.sh"
 
 [tasks.isolation]
 description = "Test the existing image in real Apple VMs"
