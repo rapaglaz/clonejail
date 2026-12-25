@@ -209,11 +209,12 @@ test ! -e hook
 env -u pnpm_config_ignore_pnpmfile pnpm install --offline --ignore-scripts
 test -f hook
 cd /work/bun
+# Before the installation below, because it replaces the node_modules of the download
+echo 'import {test, expect} from "bun:test"; import dep from "dep/package.json"; test("offline", () => expect(dep.name).toBe("dep"))' >offline.test.ts
+bun test offline.test.ts
 test ! -e hook
 bun install --offline --ignore-scripts --no-env-file
 test -f hook
-echo 'import {test, expect} from "bun:test"; import dep from "dep/package.json"; test("offline", () => expect(dep.name).toBe("dep"))' >offline.test.ts
-bun test offline.test.ts
 mkdir -p /work/gyp/native
 cd /work/gyp
 echo '{"name":"gyp","dependencies":{"native":"file:./native"}}' >package.json
@@ -228,10 +229,9 @@ bun install --offline --ignore-scripts --linker=hoisted
 # Bun has no node-gyp of its own and must use the one in the image.
 bun pm trust native
 test "$(node -p "require('./$module')")" = 42
-# Bun runs nothing for a package that is already trusted, or if the project turns scripts off. The command of the README does.
+# Bun does not run the scripts of a trusted package again, so the README recommends npm rebuild.
 rm "$module"
 if bun pm trust native; then exit 1; fi
-printf '%s\n' '[install]' 'frozenLockfile = true' 'ignoreScripts = true' >bunfig.toml
 echo 'ignore-scripts=true' >.npmrc
 npm rebuild native --ignore-scripts=false
 test "$(node -p "require('./$module')")" = 42

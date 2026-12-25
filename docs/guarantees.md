@@ -64,7 +64,7 @@ A damaged lockfile, including `bun.lockb`, must keep the code. A failed clone mu
 
 In a separate offline VM, running each postinstall script explicitly must create its marker. Without the protection,
 pnpm must run its hook and Bun must run the scanner even with `--ignore-scripts`. A test with `bun test` must read
-the installed dependency. `bun pm trust` must compile a native module without a network,
+the dependency from the flat `node_modules` of the download VM. `bun pm trust` must compile a native module without a network,
 and so must `npm rebuild` if the package is already trusted and the project turns off its scripts.
 An access error during the socket check must give an inconclusive result.
 
