@@ -21,7 +21,6 @@ RUN arch="$(dpkg --print-architecture)"; \
 
 # The mode is set here, because the umask of clonejail makes the files private to their owner
 COPY --chmod=755 bridge.js fetch.sh guard.sh probe.js start.sh /opt/clonejail/
-RUN install -m 644 /dev/null /opt/clonejail/bunfig.toml
 RUN install -d -o node -g node /work /run/clonejail
 USER node
 
@@ -46,8 +45,10 @@ COPY --chown=node:node keybindings.json /home/node/.vscode-server/extensions/clo
 # A .pnpmfile.mjs runs even with --ignore-scripts, and a repository can pin another pnpm to download.
 # Environment variables take precedence over the pnpm-workspace.yaml of the repository.
 # npm_config_nodedir: node-gyp would download the headers of Node.js, the image has them.
+# npm_config_node_gyp: Bun would download node-gyp, npm brings it.
 ENV pnpm_config_ignore_pnpmfile=true \
     npm_config_nodedir=/usr/local \
+    npm_config_node_gyp=/usr/local/lib/node_modules/npm/node_modules/node-gyp/bin/node-gyp.js \
     pnpm_config_pm_on_fail=ignore \
     NX_NO_CLOUD=true \
     NG_CLI_ANALYTICS=false
