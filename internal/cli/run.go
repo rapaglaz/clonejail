@@ -56,19 +56,24 @@ func (s stops) byCtrlC() bool { return context.Cause(s.first) == signalled{os.In
 
 func (s session) interactive() bool { return isTerminal(s.in) && s.out.tty }
 
-// ask returns false when there is no answer: on a signal and at the end of the input. Enter is an empty answer.
+const answerLimit = 100
+
+// ask returns false when there is no answer: on a signal, at the end of the input, when the question could not be
+// shown and when the line is too long. Enter is an empty answer.
 func (s session) ask(ctx context.Context, question string) (string, bool) {
 	if file, ok := s.in.(*os.File); ok && isTerminal(file) {
 		// Keys pressed before the question are not an answer to it.
 		queue := int32(1) // FREAD
 		_, _, _ = syscall.Syscall(syscall.SYS_IOCTL, file.Fd(), syscall.TIOCFLUSH, uintptr(unsafe.Pointer(&queue)))
 	}
-	fmt.Fprint(s.out, question)
+	if _, err := fmt.Fprint(s.out, question); err != nil {
+		return "", false
+	}
 	answer := make(chan string, 1)
 	ended := make(chan struct{})
 	go func() {
 		var line []byte
-		for buf := make([]byte, 1); len(line) < 100; {
+		for buf := make([]byte, 1); ; {
 			if n, err := s.in.Read(buf); err != nil || n == 0 {
 				close(ended)
 				return
@@ -76,7 +81,14 @@ func (s session) ask(ctx context.Context, question string) (string, bool) {
 			if buf[0] == '\n' {
 				break
 			}
-			line = append(line, buf[0])
+			if len(line) <= answerLimit {
+				line = append(line, buf[0])
+			}
+		}
+		if len(line) > answerLimit {
+			// The part that does not fit could change the meaning. It is read, so that the shell does not get it.
+			close(ended)
+			return
 		}
 		answer <- strings.TrimSpace(string(line))
 	}()
@@ -124,7 +136,9 @@ func (s session) license(ctx context.Context) error {
 	if !s.interactive() {
 		return fmt.Errorf("%w\nThe question about the license of VS Code Server needs a terminal", refused)
 	}
-	fmt.Fprint(s.out, s.out.paint(yellow, licenseNotice))
+	if _, err := fmt.Fprint(s.out, s.out.paint(yellow, licenseNotice)); err != nil {
+		return refused
+	}
 	answer, ok := s.ask(ctx, "Accept the license and build the image? [Y/n] ")
 	if !ok || !slices.Contains([]string{"", "y", "yes"}, strings.ToLower(answer)) {
 		return refused
@@ -226,6 +240,9 @@ func (s session) start(stop stops) error {
 		return errors.Join(fmt.Errorf("download not finished: %w", err), s.deleteAll())
 	}
 	if err := mark(f, ready); err != nil {
+		if readMark(f) != ready {
+			return fmt.Errorf("cannot save the state of %s, so it cannot be opened: %w\nCheck the free space of the disk, remove the session with: clonejail clean\nThen download the repository again", s.title(), err)
+		}
 		return fmt.Errorf("cannot save the state of %s, not opened, the code is kept: %w\nTry: clonejail open %s", s.title(), err, s.title())
 	}
 	s.out.done("Code downloaded")

@@ -33,8 +33,9 @@ func printable(text string) string {
 type terminal struct{ io.Writer }
 
 func (w terminal) Write(p []byte) (int, error) {
-	_, err := io.WriteString(w.Writer, printable(string(p)))
-	return len(p), err
+	// An error here would make a successful command look failed, and a cleanup would stop with the VM still running.
+	io.WriteString(w.Writer, printable(string(p)))
+	return len(p), nil
 }
 
 // screen keeps lines whole, because the log of the VM and the messages of the program come at the same time.

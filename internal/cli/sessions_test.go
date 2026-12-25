@@ -578,6 +578,25 @@ func TestSyncFailure(t *testing.T) {
 		}
 		f.left(t, "work")
 	})
+	t.Run("R not written", func(t *testing.T) {
+		f := setup(t, "")
+		real := syncFile
+		t.Cleanup(func() { syncFile = real })
+		syncFile = func(f *os.File) error {
+			if readMark(f) == ready {
+				// A full disk can refuse the write itself, then the old byte stays.
+				f.WriteAt([]byte{creating}, 0)
+				return errors.New("simulated")
+			}
+			return nil
+		}
+		status, _, msg := run(sample)
+		if status != 1 || !strings.Contains(msg, "simulated") || strings.Contains(msg, "clonejail open") || !strings.Contains(msg, "clonejail clean") || strings.Contains(f.get("calls"), "--network none") {
+			t.Fatal(status, msg)
+		}
+		f.left(t, "work")
+		f.status(t, f.current(sample), incomplete)
+	})
 	t.Run("open writes again", func(t *testing.T) {
 		f := setup(t, "probe1")
 		s := f.seed(t, sample, "R", "work")
@@ -690,6 +709,70 @@ func TestPurgeAfterUse(t *testing.T) {
 	c.press(t, "y\n")
 	if status := c.end(t); status != 1 || !f.has(s, "work") || read(s.file()) != "R" {
 		t.Fatal("deleted code that was saved after the question", status, c)
+	}
+}
+
+// brokenScreen fails at one write or, with 0, at every write, like a terminal whose window is closed.
+type brokenScreen struct{ writes, failAt int }
+
+func (b *brokenScreen) Write(p []byte) (int, error) {
+	if b.writes++; b.failAt == 0 || b.writes == b.failAt {
+		return 0, syscall.EIO
+	}
+	return len(p), nil
+}
+
+func TestAnswer(t *testing.T) {
+	long := "y" + strings.Repeat(" ", 99) + "no\n"
+	for _, test := range []struct {
+		name, keys, want string
+		screen           io.Writer
+		ok               bool
+	}{
+		{"complete", "y\n", "y", io.Discard, true},
+		{"spaces", " y" + strings.Repeat(" ", 98) + "\n", "y", io.Discard, true},
+		{"Enter", "\n", "", io.Discard, true},
+		{"no end of the line", "y", "", io.Discard, false},
+		{"too long", long, "", io.Discard, false},
+		{"question not shown", "y\n", "", &brokenScreen{}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			keys := strings.NewReader(test.keys)
+			s := session{in: keys, out: &screen{w: test.screen, tty: true}}
+			if answer, ok := s.ask(t.Context(), "? "); answer != test.want || ok != test.ok {
+				t.Fatalf("%q %v", answer, ok)
+			}
+			// The rest of a long line must not reach the shell as a command.
+			if test.name == "too long" && keys.Len() != 0 {
+				t.Fatalf("%d bytes not read", keys.Len())
+			}
+		})
+	}
+}
+
+// Enter accepts the license, so the notice has to be visible as well as the question.
+func TestLicenseNotShown(t *testing.T) {
+	const none = 99
+	for _, failAt := range []int{1, 2, none} {
+		master, tty := openTerminal(t)
+		defer master.Close()
+		defer tty.Close()
+		s := session{in: tty, out: &screen{w: &brokenScreen{failAt: failAt}, tty: true}}
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for ctx.Err() == nil {
+				master.WriteString("\n")
+				time.Sleep(20 * time.Millisecond)
+			}
+		}()
+		err := s.license(ctx)
+		cancel()
+		<-done
+		if (err == nil) != (failAt == none) {
+			t.Errorf("write %d fails: %v", failAt, err)
+		}
 	}
 }
 
@@ -807,6 +890,20 @@ func TestClean(t *testing.T) {
 	t.Setenv("CJ_FAULT", "keep-work")
 	if status, out := f.answer(t, "y\n", "purge", left.title()); status != 1 || !strings.Contains(out, "container volume delete clonejail-") || read(left.file()) != "R" {
 		t.Fatal(status, out)
+	}
+}
+
+// A warning that cannot be shown must not turn a good list into a failed one, because then the VM would stay.
+func TestCleanupWithoutScreen(t *testing.T) {
+	f := setup(t, "list-warning")
+	s := f.seed(t, sample, "R", "work", "vm")
+	broken := &brokenScreen{}
+	s.out = &screen{w: broken}
+	if err := s.removeVMs(); err != nil || f.has(s, "vm") || !f.has(s, "work") {
+		t.Fatal("VM not removed", err)
+	}
+	if broken.writes == 0 {
+		t.Fatal("control: no warning was written")
 	}
 }
 

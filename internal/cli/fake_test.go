@@ -175,6 +175,9 @@ func fake(dir string, args []string) int {
 				return 0
 			}
 		}
+		if fault == "list-warning" {
+			fmt.Fprintln(os.Stderr, "a warning")
+		}
 		kind := "containers"
 		if args[0] == "volume" {
 			kind = "volumes"

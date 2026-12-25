@@ -104,7 +104,8 @@ the local image, the tools in it and other processes of your account.
 - Two TCP listeners on `127.0.0.1` forward traffic to Unix sockets of the VM. A temporary third listener redirects
   Chrome once, so the editor token stays out of the browser arguments.
 - The code of a saved session is hostile too. It is never mounted into a VM with a network again.
-- Output of a VM is filtered for control characters, gets a prefix and does not contain the token of the editor.
+- Output of a VM is filtered for control characters and gets a prefix. The editor token is replaced where it appears complete
+  in a line. This prevents an accident, not an intention: code in the editor VM can read the token and print it in parts.
 - Cleanup checks ownership and confirms removal with a new list before deleting the volume.
   [Tests and limits](docs/guarantees.md) describe what has been verified.
 
@@ -131,8 +132,9 @@ the local image, the tools in it and other processes of your account.
   Find it with `pgrep -fl 'container logs --follow clonejail-'` and stop it with `kill`.
 - Unsaved changes in the browser are lost at Ctrl+C. Save the files first.
 - An `unknown` session keeps its code, but `open` refuses it. What happens with it is your decision.
-- Avoid concurrent image builds because they share the Apple builder. The old image stays as an image without a tag
-  after `clonejail update`.
+- Avoid concurrent image builds because they share the Apple builder. clonejail never deletes an old image. After
+  a change of the image files it keeps its old tag, otherwise it stays without a tag. `container image list` shows the images,
+  `clonejail doctor` prints the tag in use. Delete an old one with `container image delete clonejail:<tag>`.
 
 ## Tests
 

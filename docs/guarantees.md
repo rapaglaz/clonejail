@@ -10,7 +10,9 @@ of the installed Apple container and the local image. CI runs only the first gro
 | Unsupported option, engine, URL with credentials or invalid port | Refuse before calling the engine | `TestWrongArguments`, `TestArguments` |
 | Service unavailable | Give the start command and leave the service alone | `TestArguments` |
 | License refused, Ctrl+C, end of input or no terminal | No image build, volume creation or download | `TestLicenseRefused`, `TestUpdate` |
-| A question that is not visible, because the output goes to a file or to `/dev/null` | No answer counts, nothing is deleted or built | `TestInvisibleQuestion` |
+| A question that is not visible, because the output goes to a file, to `/dev/null` or fails | No answer counts, nothing is deleted or built | `TestInvisibleQuestion`, `TestAnswer`, `TestLicenseNotShown` |
+| An answer without the end of the line or with more than 100 characters | It does not count, also when it starts with `y` | `TestAnswer` |
+| Messages cannot be shown during cleanup, for example after the window is closed | The VM is removed anyway | `TestCleanupWithoutScreen` |
 | The check of the image fails or is interrupted | An error, never "missing". No license question and no build | `TestImageUnknown` |
 | The port is in use on the Mac, also on all addresses or only on IPv6 | Take another port. The other program keeps its address | `TestBusyPort` |
 | Completion offers a session in use or in an unknown state | Offer only names that the command accepts | `TestZshCompletion`, `TestFishCompletion`, `TestListColumns` |
@@ -33,7 +35,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 | Empty, damaged, unreadable or missing state file | `unknown`. No command changes the session or creates the file | `TestUnknownState` |
 | Name, URL, port, owner or role in the labels do not fit | `unknown`, nothing removed | `TestUnknownLabels` |
 | State cannot be saved before the download | No volume | `TestSyncFailure` |
-| State cannot be saved after the download or at `open` | No editor VM, the code is kept | `TestSyncFailure` |
+| State cannot be saved after the download or at `open` | No editor VM, the code is kept. When the file still contains `C`, the message names `clean` and not `open` | `TestSyncFailure` |
 | State file deleted or replaced while waiting for the lock | Refuse | `TestLock` |
 | Session starts or changes while `clean` or `purge` asks | Not touched | `TestCleanDecidesAgain` |
 | Session is opened and saved again while `purge` asks | Not deleted, although the state is the same as before | `TestPurgeAfterUse`, `TestPurgeAll` |
@@ -44,7 +46,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 | A failed list | An error, never "no sessions" | `TestListError` |
 | `update` without consent or with a failed build | The current image stays | `TestUpdate` |
 | `doctor` without the command, service or image | A hint, status 1 and no command that changes something | `TestDoctor` |
-| VM output with control characters, an imitated question, the token or an endless line | Filter, prefix, no token, limit, no wrapping in the terminal | `TestVMLog`, `TestScreen`, `TestLogOfSession` |
+| VM output with control characters, an imitated question, the complete token in a line or an endless line | Filter, prefix, token replaced, limit, no wrapping in the terminal | `TestVMLog`, `TestScreen`, `TestLogOfSession` |
 | The VM ends on its own | Close the ports, keep the code | `TestVMStops` |
 
 ## Real Apple VMs
