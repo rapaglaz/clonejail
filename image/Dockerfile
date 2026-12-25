@@ -21,7 +21,6 @@ RUN arch="$(dpkg --print-architecture)"; \
 
 # The mode is set here, because the umask of clonejail makes the files private to their owner
 COPY --chmod=755 bridge.js fetch.sh guard.sh probe.js start.sh /opt/clonejail/
-RUN install -m 644 /dev/null /opt/clonejail/bunfig.toml
 RUN install -d -o node -g node /work /run/clonejail
 USER node
 

@@ -91,22 +91,17 @@ printf '%s\n' '{"name":"fixture","version":"1.0.0","scripts":{"postinstall":"tou
 if [ "$manager" = pnpm ]; then
     echo 'packages: ["."]' >repo/pnpm-workspace.yaml
     echo 'import fs from "node:fs"; fs.writeFileSync("hook", ""); export const hooks = {}' >repo/.pnpmfile.mjs
-elif [ "$manager" != npm ]; then
-    mkdir repo/dep
+elif [ "$manager" = bun ] || [ "$manager" = bun-locked ] || [ "$manager" = bun-legacy ]; then
+    mkdir repo/dep repo/app
     echo '{"name":"dep","version":"1.0.0"}' >repo/dep/package.json
-    fields=''
-    linker=isolated
+    echo '{"name":"app"}' >repo/app/package.json
+    package_manager=''
     if [ "$manager" = bun ]; then
-        fields='"packageManager":"bun@1.5.0",'
-    elif [ "$manager" = bun-workspace ]; then
-        fields='"packageManager":"bun@1.5.0","workspaces":["app"],'
-        linker=hoisted
-        mkdir repo/app
-        echo '{"name":"app"}' >repo/app/package.json
+        package_manager='"packageManager":"bun@1.5.0",'
     elif [ "$manager" = bun-locked ]; then
         cp bun/bun.lock repo/
     fi
-    printf '{%s"name":"fixture","dependencies":{"dep":"file:./dep"},"scripts":{"postinstall":"touch marker"}}\n' "$fields" >repo/package.json
+    printf '{%s"name":"fixture","workspaces":["app"],"dependencies":{"dep":"file:./dep"},"scripts":{"postinstall":"touch marker"}}\n' "$package_manager" >repo/package.json
     if [ "$manager" = bun-legacy ]; then
         printf '%s\n' '[install]' 'saveTextLockfile = false' >repo/bunfig.toml
         (cd repo && bun install --offline --ignore-scripts --lockfile-only)
@@ -114,13 +109,13 @@ elif [ "$manager" != npm ]; then
         cp repo/bun.lockb original.lockb
     fi
     echo 'BUN_CONFIG_SKIP_INSTALL_PACKAGES=1' >repo/.env
-    printf '%s\n' '[install]' "linker = \"$linker\"" '[install.security]' 'scanner = "./scan.ts"' >repo/bunfig.toml
+    printf '%s\n' '[install]' 'linker = "isolated"' '[install.security]' 'scanner = "./scan.ts"' >repo/bunfig.toml
     echo 'import fs from "node:fs"; fs.writeFileSync("hook", ""); export const scanner = {version:"1", scan:async () => []}' >repo/scan.ts
 fi
 GIT
 chmod +x /tmp/tools/git
 export PATH="/tmp/tools:$PATH"
-for manager in npm pnpm bun bun-locked bun-legacy bun-workspace; do
+for manager in npm pnpm bun bun-locked bun-legacy; do
     export manager
     /opt/clonejail/fetch.sh https://example.com/o/fixture
     test ! -e repo/marker
@@ -131,8 +126,8 @@ for manager in npm pnpm bun bun-locked bun-legacy bun-workspace; do
         bun*)
             if [ "$manager" = bun-legacy ]; then cmp original.lockb repo/bun.lockb; else test -f repo/bun.lock; fi
             test -f repo/node_modules/dep/package.json
-            # Only the isolated linker creates .bun, by default in a workspace and not in a single package
-            if [ "$manager" = bun-workspace ]; then test ! -e repo/node_modules/.bun; else test -d repo/node_modules/.bun; fi
+            # The isolated linker creates .bun, and it is the default in a workspace
+            test ! -e repo/node_modules/.bun
             ;;
     esac
     mv repo "$manager"
@@ -141,7 +136,7 @@ done
 cmp bun/bun.lock bun-locked/bun.lock
 test -f pnpm/.pnpmfile.mjs
 echo 'pnpm skipped the hook file'
-echo 'bun used the linker of the project'
+echo 'bun created a flat node_modules'
 # A failed installation keeps the code, a failed clone is an error.
 cat >/tmp/tools/git <<'GIT'
 #!/bin/sh
@@ -191,7 +186,7 @@ exec /opt/clonejail/guard.sh sh -ec "$2" sh "$1"`
 		"registry accessible, Mac blocked", "documentation ranges blocked",
 		"npm skipped postinstall", "pnpm skipped postinstall", "pnpm skipped the hook file",
 		"bun skipped postinstall", "bun-locked skipped postinstall", "bun-legacy skipped postinstall",
-		"bun-workspace skipped postinstall", "bun used the linker of the project",
+		"bun created a flat node_modules",
 		"code kept after a failed installation",
 	} {
 		if !strings.Contains(out, want) {
@@ -219,7 +214,6 @@ bun install --offline --ignore-scripts --no-env-file
 test -f hook
 echo 'import {test, expect} from "bun:test"; import dep from "dep/package.json"; test("offline", () => expect(dep.name).toBe("dep"))' >offline.test.ts
 bun test offline.test.ts
-# Bun has no node-gyp of its own and must use the one in the image.
 mkdir -p /work/gyp/native
 cd /work/gyp
 echo '{"name":"gyp","dependencies":{"native":"file:./native"}}' >package.json
@@ -229,9 +223,18 @@ cat >native/native.c <<'C'
 #include <node_api.h>
 NAPI_MODULE_INIT() { napi_value v; napi_create_int32(env, 42, &v); return v; }
 C
-bun install --offline --ignore-scripts
+module=node_modules/native/build/Release/native.node
+bun install --offline --ignore-scripts --linker=hoisted
+# Bun has no node-gyp of its own and must use the one in the image.
 bun pm trust native
-test "$(node -p 'require("./node_modules/native/build/Release/native.node")')" = 42
+test "$(node -p "require('./$module')")" = 42
+# Bun runs nothing for a package that is already trusted, or if the project turns scripts off. The command of the README does.
+rm "$module"
+if bun pm trust native; then exit 1; fi
+printf '%s\n' '[install]' 'frozenLockfile = true' 'ignoreScripts = true' >bunfig.toml
+echo 'ignore-scripts=true' >.npmrc
+npm rebuild native --ignore-scripts=false
+test "$(node -p "require('./$module')")" = 42
 # Denied access to a socket proves nothing about its presence.
 status=0
 node -e 'require("node:fs").lstatSync = () => { throw Object.assign(Error(), {code:"EACCES"}) }

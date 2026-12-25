@@ -13,14 +13,9 @@ attempt() {
 }
 
 # A scanner from bunfig.toml runs even with --ignore-scripts. A .env file can change the installation.
-# Only the linker is read from bunfig.toml, because code can depend on the layout of node_modules.
+# hoisted: code for the isolated layout normally works in the flat one too, but not the other way round.
 install_bun() {
-    for linker in hoisted isolated; do
-        if grep -Eqs "^[[:space:]]*linker[[:space:]]*=[[:space:]]*[\"']${linker}[\"']" bunfig.toml; then
-            set -- "$@" "--linker=$linker"
-        fi
-    done
-    attempt bun install --ignore-scripts --no-env-file --config=/opt/clonejail/bunfig.toml "$@"
+    attempt bun install --ignore-scripts --no-env-file --config=/dev/null --linker=hoisted "$@"
 }
 
 # allow-git=none: an .npmrc of the repository can name another program as "git"

@@ -58,10 +58,11 @@ The download VM clones the repository and installs dependencies with pnpm, npm o
 It checks for `pnpm-lock.yaml` first, then `package-lock.json` or `npm-shrinkwrap.json`, then `bun.lock` or `bun.lockb`.
 With only `yarn.lock` it skips installation. Without a lockfile, a `packageManager` value starting with `bun@`
 in `package.json` selects Bun. The version comes from the image.
-During the download Bun ignores the project's `.env` files and reads only `linker` from its `bunfig.toml`.
-Other settings there, for example a private registry or `minimumReleaseAge`, have no effect.
-In the offline editor you can use `bun run` and `bun test` with the project's configuration. Installation scripts did not run,
-so build a native module with `bun pm trust <package>`.
+During the download Bun ignores the project's `bunfig.toml` and `.env` files, so a private registry or `minimumReleaseAge` there
+has no effect. It always creates a flat `node_modules`, also if the project uses the isolated linker.
+In the offline editor you can use `bun run` and `bun test` with the project's configuration.
+Installation scripts did not run, so native modules are not compiled. Compile one in the editor, also in a Bun project, with
+`npm rebuild <package> --ignore-scripts=false`. It fails for a package that does not support the Node.js or Python of the image.
 If the installation fails, for example because of a private package, the code is kept and a line with `CLONEJAIL_SKIPPED`
 is printed. `open` does not repeat the installation. Download the repository again when the cause is gone.
 
