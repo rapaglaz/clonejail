@@ -8,6 +8,8 @@ Read the security model in README.md and docs/guarantees.md first. A repository 
 - `mise run isolation` checks real Apple VMs. It requires the existing image for this checkout. Run it after changes
   to the image, VM options, forwarding or cleanup. If the image is missing, ask the owner to run the CLI first.
 - `mise run fmt` formats Go and shell files.
+- `mise run release:prepare` tests the image and opens the pull request of a release. The merge of it publishes the version.
+  Run it only when the owner asks for that release. The title of a squashed pull request becomes the line in the changelog.
 - `mise run install` replaces `~/.local/bin/clonejail` and the completions of zsh and fish. Run it only on request.
 
 ## Scope

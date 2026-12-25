@@ -1,4 +1,11 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>rapaglaz/renovate-config"]
+  "extends": ["github>rapaglaz/renovate-config"],
+  "packageRules": [
+    {
+      "description": "clonejail update must get the newest Node.js image, and a pinned digest would change the name of the image with every update",
+      "matchManagers": ["dockerfile"],
+      "pinDigests": false
+    }
+  ]
 }
