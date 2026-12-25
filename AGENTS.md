@@ -21,6 +21,7 @@ Read the security model in README.md and docs/guarantees.md first. A repository 
   `~/.local/state/clonejail/sessions` adds one byte (`C` creating, `R` ready) and the lock.
 - Change a guarantee only with the owner's agreement. Add a test that fails without the protection and identify
   whether it uses a fake or a real VM in docs/guarantees.md.
+  The skill `prove-guarantee` describes how to check this.
 - Use English for names, comments and Conventional Commits.
 
 ## Sessions
