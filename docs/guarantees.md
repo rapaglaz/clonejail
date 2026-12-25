@@ -30,7 +30,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 | The editor opens in a normal window | Pass the option for a private window to each browser | `TestBrowser` |
 | `--browser none` | Only the printed link. No browser starts | `TestBrowser` |
 | The browser is not installed | A warning with its name. No other browser starts and the session continues | `TestBrowser` |
-| `open` after a run with another browser | The default browser again, the choice is not saved | `TestOpen` |
+| `open` after a run with another browser | The default browser again, the choice is not saved | `TestOpen`, `TestBrowser` |
 | SIGINT, SIGTERM or SIGHUP during use | Delete the containers and the socket directory, keep the code | `TestSession`, `TestCtrlC` |
 | Ctrl+C in a terminal | Ask only after the removal of the VM is confirmed. Only `y` deletes the code | `TestCtrlC`, `TestNoQuestionWithoutProof` |
 | Keys pressed before the question | They are not an answer | `TestEarlyAnswer` |

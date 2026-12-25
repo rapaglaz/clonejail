@@ -38,6 +38,8 @@ _clonejail() {
     '--browser[Browser of the editor]:browser:(chrome chrome-beta firefox firefox-dev none)'
   )
   _arguments -C '1:command or URL:->command' '*::argument:->argument' && return
+  # The program takes the name of the session before the options.
+  (( CURRENT > 2 )) || [[ $words[1] == https:* ]] || options=()
   if [[ $state == command ]]; then
     _describe -t commands 'command' commands
     return

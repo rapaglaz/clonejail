@@ -58,14 +58,25 @@ func TestZshCompletion(t *testing.T) {
 	offered(t, shell(t, "zsh", "-fc", stub, "zsh", file, "saved", "interrupted", "incomplete"), "done-aaaa", "left-bbbb", "half-cccc")
 
 	// The first call finds the command, the second one gets the options of this command.
-	const options = `_arguments() { [[ $1 == -C ]] && return 1; print -l -- "$@" }; words=("${@:2}"); source "$1"`
-	for _, words := range [][]string{{"https://example.com/o/x"}, {"open"}, {"reopen"}} {
-		out := shell(t, "zsh", append([]string{"-fc", options, "zsh", file}, words...)...)
-		if !strings.Contains(out, "--port[") || !strings.Contains(out, "--browser[Browser of the editor]:browser:("+browserNames()+")\n") {
-			t.Errorf("%s: %q", words, out)
+	const options = `_arguments() { [[ $1 == -C ]] && return 1; print -l -- "$@" }; CURRENT=$2; words=("$3"); source "$1"`
+	for _, test := range []struct {
+		current, command string // the position of the cursor, where 1 is the command
+		want             bool
+	}{
+		{"2", "https://example.com/o/x", true}, {"4", "https://example.com/o/x", true},
+		{"2", "open", false}, {"3", "open", true}, {"5", "open", true},
+		{"2", "reopen", false}, {"3", "reopen", true},
+	} {
+		out := shell(t, "zsh", "-fc", options, "zsh", file, test.current, test.command)
+		port, browser := strings.Contains(out, "--port["), strings.Contains(out, "--browser[Browser of the editor]:browser:("+browserNames()+")\n")
+		if port != test.want || browser != test.want || strings.Contains(out, "--browser") != test.want {
+			t.Errorf("%s at %s: %q", test.command, test.current, out)
+		}
+		if test.command != "https://example.com/o/x" && !strings.Contains(out, "_clonejail_sessions") {
+			t.Errorf("%s offers no sessions: %q", test.command, out)
 		}
 	}
-	if out := shell(t, "zsh", "-fc", options, "zsh", file, "purge"); !strings.Contains(out, "--all") || strings.Contains(out, "--browser") {
+	if out := shell(t, "zsh", "-fc", options, "zsh", file, "2", "purge"); !strings.Contains(out, "--all") || strings.Contains(out, "--browser") {
 		t.Error(out)
 	}
 }
@@ -107,6 +118,8 @@ func TestFishCompletion(t *testing.T) {
 			{" --browser ", browserNames()},
 			{" --port 3000 --browser ", browserNames()},
 			{" --port ", ""},
+			{" --browser=fire", ""},
+			{" --port 3000 --browser=fi", ""},
 		} {
 			var got []string
 			for _, line := range strings.Split(strings.TrimSpace(complete(start+test.typed)), "\n") {

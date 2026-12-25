@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -76,14 +75,7 @@ func TestBrowser(t *testing.T) {
 		_, token := f.editor(t)
 		c.expect(t, "?tkn="+token)
 		c.expect(t, "Ctrl+C deletes the VM")
-		// The first check of the VM comes after the step that opens a browser. Without it, the test could look too early.
-		const check = "list --all --format json\n"
-		before := strings.Count(f.get("calls"), check)
-		for deadline := time.Now().Add(20 * time.Second); strings.Count(f.get("calls"), check) == before; time.Sleep(15 * time.Millisecond) {
-			if time.Now().After(deadline) {
-				t.Fatal("the session does not watch the VM", c)
-			}
-		}
+		f.watched(t)
 		if f.get("opened") != "" || strings.Contains(f.get("calls"), "-na ") {
 			t.Error("opened a browser", f.get("calls"))
 		}
@@ -93,10 +85,37 @@ func TestBrowser(t *testing.T) {
 		f := setup(t, "no-browser")
 		c := f.working(t, sample, "--browser", "firefox-dev", "--port", port)
 		c.expect(t, "Cannot open Firefox Developer Edition")
+		f.watched(t)
 		f.opened(t) // no second attempt with another browser
 		f.status(t, f.current(sample), active)
 		f.keep(t, c)
 	})
+	// TestOpen starts with a volume that exists. Only a new session writes the labels, where a choice could be saved.
+	t.Run("not saved", func(t *testing.T) {
+		f := setup(t, "")
+		f.keep(t, f.working(t, sample, "--browser", "firefox", "--port", port))
+		if got := f.opened(t); !strings.HasPrefix(got, "-na Firefox ") {
+			t.Fatal(got)
+		}
+		f.forget("calls")
+		c := f.working(t, "reopen", f.current(sample).title())
+		if got := f.opened(t); !strings.HasPrefix(got, "-na Google Chrome ") {
+			t.Error(got)
+		}
+		f.keep(t, c)
+	})
+}
+
+// watched waits for the next check of the VM. It comes after the step that opens a browser, so a test does not look too early.
+func (f fixture) watched(t *testing.T) {
+	t.Helper()
+	const check = "list --all --format json\n"
+	before := strings.Count(f.get("calls"), check)
+	for deadline := time.Now().Add(20 * time.Second); strings.Count(f.get("calls"), check) == before; time.Sleep(15 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the session does not watch the VM", f.get("calls"))
+		}
+	}
 }
 
 // keep ends a session in use and expects the saved code.
@@ -133,16 +152,16 @@ func TestInstalledBrowsers(t *testing.T) {
 	}
 }
 
-// The completions and the help repeat the names, so a new browser must not be missing there.
+// The help repeats the names, so a new browser must not be missing there.
 func TestBrowserNames(t *testing.T) {
-	var names []string
-	for _, b := range browsers {
-		names = append(names, b.name)
-		if !strings.Contains(usage, b.name) {
-			t.Errorf("%s is not in the help", b.name)
-		}
+	const names = "chrome chrome-beta firefox firefox-dev none"
+	if browserNames() != names {
+		t.Errorf("got %q, want %q", browserNames(), names)
 	}
-	if !slices.Equal(names, []string{"chrome", "chrome-beta", "firefox", "firefox-dev", "none"}) {
-		t.Error(names)
+	_, line, _ := strings.Cut(usage, "--browser NAME")
+	line, _, _ = strings.Cut(line, "\n")
+	words := strings.Fields(strings.NewReplacer(",", " ", "(default)", " ", " or ", " ").Replace(line))
+	if got := strings.Join(words, " "); got != browserNames() {
+		t.Errorf("the help offers %q, want %q", got, browserNames())
 	}
 }

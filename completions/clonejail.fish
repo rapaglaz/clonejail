@@ -19,6 +19,8 @@ end
 
 # True when the given option can follow, or when its value is missing. Fish asks this condition for the value too.
 function __clonejail_wants_option
+    # The program does not accept --option=value.
+    string match -q -- '--*=*' (commandline -ct); and return 1
     set -l words (commandline -opc)
     set -l first 3
     if not string match -q 'https://*' -- "$words[2]"
