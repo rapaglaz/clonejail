@@ -88,7 +88,10 @@ cat >/tmp/tools/git <<'GIT'
 set -eu
 mkdir repo
 printf '%s\n' '{"name":"fixture","version":"1.0.0","scripts":{"postinstall":"touch marker"}}' >repo/package.json
-if [ "$manager" = pnpm ]; then echo 'packages: ["."]' >repo/pnpm-workspace.yaml; fi
+if [ "$manager" = pnpm ]; then
+    echo 'packages: ["."]' >repo/pnpm-workspace.yaml
+    echo 'import fs from "node:fs"; fs.writeFileSync("hook", ""); export const hooks = {}' >repo/.pnpmfile.mjs
+fi
 GIT
 chmod +x /tmp/tools/git
 export PATH="/tmp/tools:$PATH"
@@ -96,10 +99,13 @@ for manager in npm pnpm; do
     export manager
     /opt/clonejail/fetch.sh https://example.com/o/fixture
     test ! -e repo/marker
+    test ! -e repo/hook
     if [ "$manager" = pnpm ]; then test -f repo/pnpm-lock.yaml; else test -f repo/package-lock.json; fi
     mv repo "$manager"
     echo "$manager skipped postinstall"
 done
+test -f pnpm/.pnpmfile.mjs
+echo 'pnpm skipped the hook file'
 # A failed installation keeps the code, a failed clone is an error.
 cat >/tmp/tools/git <<'GIT'
 #!/bin/sh
@@ -145,7 +151,7 @@ func TestAppleDownload(t *testing.T) {
 exec /opt/clonejail/guard.sh sh -ec "$2" sh "$1"`
 	out := run("fetch", "--user", "root", "--cap-add", "CHOWN", "--cap-add", "NET_ADMIN", "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "SETPCAP",
 		imageTag(), "sh", "-ec", before, "sh", "http://192.168.64.1:"+port+"/", download)
-	for _, want := range []string{"registry accessible, Mac blocked", "documentation ranges blocked", "npm skipped postinstall", "pnpm skipped postinstall", "code kept after a failed installation"} {
+	for _, want := range []string{"registry accessible, Mac blocked", "documentation ranges blocked", "npm skipped postinstall", "pnpm skipped postinstall", "pnpm skipped the hook file", "code kept after a failed installation"} {
 		if !strings.Contains(out, want) {
 			t.Fatal(out)
 		}
@@ -161,6 +167,9 @@ exec /opt/clonejail/guard.sh sh -ec "$2" sh "$1"`
     "$manager" run postinstall
     test -f marker
 done
+test ! -e hook
+env -u pnpm_config_ignore_pnpmfile pnpm install --offline --ignore-scripts
+test -f hook
 # Denied access to a socket proves nothing about its presence.
 status=0
 node -e 'require("node:fs").lstatSync = () => { throw Object.assign(Error(), {code:"EACCES"}) }

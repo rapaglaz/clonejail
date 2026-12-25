@@ -907,6 +907,44 @@ func TestCleanupWithoutScreen(t *testing.T) {
 	}
 }
 
+// The question says "listed sessions", so an answer is worth nothing without the list.
+func TestListNotShown(t *testing.T) {
+	const none = 99
+	for _, failAt := range []int{1, 2, 3, none} {
+		f := setup(t, "")
+		var all []session
+		for _, name := range []string{"one", "two"} {
+			all = append(all, f.seed(t, "https://example.com/o/"+name, "R", "work"))
+		}
+		master, tty := openTerminal(t)
+		defer master.Close()
+		defer tty.Close()
+		s := all[0]
+		s.in, s.out = tty, &screen{w: &brokenScreen{failAt: failAt}, tty: true}
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for ctx.Err() == nil {
+				master.WriteString("y\n")
+				time.Sleep(20 * time.Millisecond)
+			}
+		}()
+		err := s.purge(stops{ctx, ctx}, allSessions)
+		cancel()
+		<-done
+		// The third write is the question, which counts as no.
+		if (err != nil) != (failAt < 3) {
+			t.Errorf("write %d fails: %v", failAt, err)
+		}
+		for _, one := range all {
+			if f.has(one, "work") != (failAt != none) {
+				t.Errorf("write %d fails: code of %s kept: %v", failAt, one.title(), f.has(one, "work"))
+			}
+		}
+	}
+}
+
 func TestPurgeAll(t *testing.T) {
 	f := setup(t, "")
 	var gone []session

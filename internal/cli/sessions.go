@@ -433,7 +433,9 @@ func (s session) removeAll(stop stops, selected []entry, code bool, question str
 		if !code && e.status == interrupted {
 			what = "delete the VM, keep the code"
 		}
-		fmt.Fprintf(s.out, "%s  %s  %s  %s\n", e.name, e.status, e.url, what)
+		if _, err := fmt.Fprintf(s.out, "%s  %s  %s  %s\n", e.name, e.status, e.url, what); err != nil {
+			return fmt.Errorf("the list cannot be shown, nothing removed: %w", err)
+		}
 	}
 	if !s.interactive() {
 		return errors.New("the question before a removal needs a terminal, nothing removed")
