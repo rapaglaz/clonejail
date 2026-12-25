@@ -13,6 +13,7 @@ import (
 
 const (
 	red, yellow, green, gray = "\x1b[31m", "\x1b[33m", "\x1b[32m", "\x1b[90m"
+	cyan, bold               = "\x1b[36m", "\x1b[1m"
 	reset                    = "\x1b[0m"
 
 	lineLimit = 1000

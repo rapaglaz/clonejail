@@ -35,6 +35,10 @@ The start of a name is enough when only one session matches.
 var (
 	validURL  = regexp.MustCompile(`^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~-]+)+/?$`)
 	validName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+
+	// In the help, two spaces end a command or an option.
+	helpSyntax  = regexp.MustCompile(`(?m)^( *)((?:clonejail|--)\S*(?: \S+)*)`)
+	helpHeading = regexp.MustCompile(`(?m)^(\S.*:)$`)
 )
 
 // allSessions is not a valid name, so it cannot be confused with a session.
@@ -105,7 +109,9 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	switch command {
 	case "help", "-h", "--help":
-		fmt.Fprint(stdout, usage)
+		out := newScreen(stdout)
+		text := helpSyntax.ReplaceAllString(usage, "${1}"+out.paint(cyan, "${2}"))
+		fmt.Fprint(out, helpHeading.ReplaceAllString(text, out.paint(bold, "${1}")))
 		return 0
 	case "version", "--version":
 		version := "unknown"

@@ -20,6 +20,35 @@ func TestHelp(t *testing.T) {
 	}
 }
 
+func TestHelpColors(t *testing.T) {
+	f := setup(t, "")
+	help := func() string {
+		c := f.console(t, "help")
+		if status := c.end(t); status != 0 {
+			t.Fatal(status, c)
+		}
+		return strings.ReplaceAll(c.String(), "\r\n", "\n")
+	}
+	colored := help()
+	for _, part := range []string{
+		cyan + "clonejail <https-url> [options]" + reset + "  ",
+		cyan + "clonejail help | version" + reset + "\n",
+		"  " + cyan + "--browser NAME" + reset + "  ",
+		bold + "Options, in any order:" + reset + "\n",
+	} {
+		if !strings.Contains(colored, part) {
+			t.Errorf("no %q in\n%s", part, colored)
+		}
+	}
+	if plain := strings.NewReplacer(cyan, "", bold, "", reset, "").Replace(colored); plain != usage {
+		t.Errorf("the colours change the text: %q", plain)
+	}
+	t.Setenv("NO_COLOR", "1")
+	if plain := help(); plain != usage {
+		t.Errorf("colours with NO_COLOR: %q", plain)
+	}
+}
+
 func TestVersion(t *testing.T) {
 	for _, command := range []string{"version", "--version"} {
 		status, stdout, stderr := run(command)
