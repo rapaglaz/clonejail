@@ -90,7 +90,7 @@ func TestBrowser(t *testing.T) {
 		f.status(t, f.current(sample), active)
 		f.keep(t, c)
 	})
-	// TestOpen starts with a volume that exists. Only a new session writes the labels, where a choice could be saved.
+	// TestOpen starts with a volume that exists. Only a new session writes the labels of the volume, where a choice could be saved.
 	t.Run("not saved", func(t *testing.T) {
 		f := setup(t, "")
 		f.keep(t, f.working(t, sample, "--browser", "firefox", "--port", port))
@@ -107,6 +107,7 @@ func TestBrowser(t *testing.T) {
 }
 
 // watched waits for the next check of the VM. It comes after the step that opens a browser, so a test does not look too early.
+// The start of the VM asks for the same list, so call it only after the output of the session shows that the VM has started.
 func (f fixture) watched(t *testing.T) {
 	t.Helper()
 	const check = "list --all --format json\n"

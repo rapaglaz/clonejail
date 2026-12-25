@@ -58,22 +58,23 @@ func TestZshCompletion(t *testing.T) {
 	offered(t, shell(t, "zsh", "-fc", stub, "zsh", file, "saved", "interrupted", "incomplete"), "done-aaaa", "left-bbbb", "half-cccc")
 
 	// The first call finds the command, the second one gets the options of this command.
-	const options = `_arguments() { [[ $1 == -C ]] && return 1; print -l -- "$@" }; CURRENT=$2; words=("$3"); source "$1"`
+	const options = `_arguments() { [[ $1 == -C ]] && return 1; print -l -- "$@" }; CURRENT=$2; words=(${=3}); source "$1"`
 	for _, test := range []struct {
-		current, command string // the position of the cursor, where 1 is the command
-		want             bool
+		current, line string // the position of the cursor, where 1 is the command or the URL
+		want          bool
 	}{
-		{"2", "https://example.com/o/x", true}, {"4", "https://example.com/o/x", true},
-		{"2", "open", false}, {"3", "open", true}, {"5", "open", true},
-		{"2", "reopen", false}, {"3", "reopen", true},
+		{"2", sample, true}, {"4", sample + " --port 3000", true},
+		{"2", "open", false}, {"3", "open done-aaaa", true}, {"5", "open done-aaaa --port 3000", true},
+		{"2", "reopen", false}, {"3", "reopen done-aaaa", true},
+		{"3", "open --browser", false}, {"4", "open --browser firefox", false},
 	} {
-		out := shell(t, "zsh", "-fc", options, "zsh", file, test.current, test.command)
+		out := shell(t, "zsh", "-fc", options, "zsh", file, test.current, test.line)
 		port, browser := strings.Contains(out, "--port["), strings.Contains(out, "--browser[Browser of the editor]:browser:("+browserNames()+")\n")
 		if port != test.want || browser != test.want || strings.Contains(out, "--browser") != test.want {
-			t.Errorf("%s at %s: %q", test.command, test.current, out)
+			t.Errorf("%s at %s: %q", test.line, test.current, out)
 		}
-		if test.command != "https://example.com/o/x" && !strings.Contains(out, "_clonejail_sessions") {
-			t.Errorf("%s offers no sessions: %q", test.command, out)
+		if !strings.HasPrefix(test.line, sample) && !strings.Contains(out, "_clonejail_sessions") {
+			t.Errorf("%s offers no sessions: %q", test.line, out)
 		}
 	}
 	if out := shell(t, "zsh", "-fc", options, "zsh", file, "2", "purge"); !strings.Contains(out, "--all") || strings.Contains(out, "--browser") {
@@ -129,6 +130,11 @@ func TestFishCompletion(t *testing.T) {
 			if strings.Join(got, " ") != test.want {
 				t.Errorf("%s%s: got %q, want %q", start, test.typed, got, test.want)
 			}
+		}
+	}
+	for _, line := range []string{"clonejail open --browser ", "clonejail open --port --"} {
+		if out := complete(line); out != "" {
+			t.Errorf("%s: %q", line, out)
 		}
 	}
 	for _, line := range []string{"clonejail purge done-aaaa --", "clonejail open --", "clonejail list --"} {

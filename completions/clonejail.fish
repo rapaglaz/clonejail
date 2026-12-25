@@ -25,6 +25,8 @@ function __clonejail_wants_option
     set -l first 3
     if not string match -q 'https://*' -- "$words[2]"
         contains -- "$words[2]" open reopen; or return 1
+        # The program takes the name of the session before the options.
+        string match -q -- '-*' "$words[3]"; and return 1
         set first 4
     end
     test (count $words) -ge (math $first - 1); or return 1
