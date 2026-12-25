@@ -59,11 +59,13 @@ The test substitutes a local fixture for Git and runs the image's fetch script w
 Each manager must create its lockfile without creating the postinstall marker. pnpm must not run `.pnpmfile.mjs`.
 Bun must install a local dependency with only one of `packageManager`, `bun.lock` or `bun.lockb`. It must leave the
 existing lockfile unchanged, ignore the setting in `.env` that skips installation and never run the scanner from `bunfig.toml`.
+It must use the `linker` of the project, `hoisted` in a workspace and `isolated` in a single package, the opposite of its defaults.
 A damaged lockfile, including `bun.lockb`, must keep the code. A failed clone must be an error.
 
 In a separate offline VM, running each postinstall script explicitly must create its marker. Without the protection,
 pnpm must run its hook and Bun must run the scanner even with `--ignore-scripts`. A test with `bun test` must read
-the installed dependency. An access error during the socket check must give an inconclusive result.
+the installed dependency. `bun pm trust` must compile a native module without a network.
+An access error during the socket check must give an inconclusive result.
 
 `TestAppleSession` clones `octocat/Hello-World` over HTTPS. Only the browser launcher is replaced. Each step is a separate
 process in a terminal. The test checks the probe, the editor response, the application port and a connection attempt
