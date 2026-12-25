@@ -9,7 +9,8 @@ A saved session can be opened again in a new VM. Closing the browser leaves the 
 ## Install
 
 Use an Apple silicon Mac with macOS 26 or later and [Apple container](https://github.com/apple/container). clonejail is tested
-with version 1.8.0 of Apple container, not with other versions. Automatic opening of the editor requires Google Chrome.
+with version 1.8.0 of Apple container, not with other versions. Automatic opening of the editor requires Google Chrome,
+Google Chrome Beta, Firefox or Firefox Developer Edition.
 
 Download the program of the latest [release](https://github.com/rapaglaz/clonejail/releases):
 
@@ -77,12 +78,29 @@ Start your application on that port in the terminal of the web editor. If a prog
 clonejail takes another free port on the Mac, and the application keeps its port in the VM. Open the printed application link
 in the same private window. The editor uses a separate local port. Its printed link contains a token, so keep it private.
 
+```sh
+clonejail https://github.com/owner/project --browser firefox
+clonejail open my-project --browser none
+```
+
+| `--browser` | Opens the editor in a private window of |
+| --- | --- |
+| `chrome` | Google Chrome, the default |
+| `chrome-beta` | Google Chrome Beta |
+| `firefox` | Firefox |
+| `firefox-dev` | Firefox Developer Edition |
+| `none` | No browser. Open the printed link yourself in a private window |
+
+The choice is valid for one run and is not saved in the session. `--browser` and `--port` can be in any order after the URL or the name.
+If the browser is not installed, clonejail prints a warning and the session continues. Use the printed link then.
+Safari is not supported, because it has no documented option for a private window.
+
 ## Sessions
 
 | Command | Effect |
 | --- | --- |
-| `clonejail <url> [--port N]` | Download a repository into a new session, for example `hello-world-k3fq` |
-| `clonejail open <name> [--port N]` | Open the saved code in a new VM. `reopen` is the same command |
+| `clonejail <url> [--port N] [--browser NAME]` | Download a repository into a new session, for example `hello-world-k3fq` |
+| `clonejail open <name> [--port N] [--browser NAME]` | Open the saved code in a new VM. `reopen` is the same command |
 | `clonejail list` | Show the name, state, port and URL of all sessions. `ls` is the same command |
 | `clonejail clean` | Show leftovers, ask once and remove them. Saved code is kept |
 | `clonejail purge <name>` | Delete a session that is not in use, with its code, after a question |
@@ -95,8 +113,8 @@ Keep clonejail in its own terminal tab, not in the background. The process forwa
 The editor starts in English, with a dark theme, the settings of `image/settings.json` and the shortcuts of
 `image/keybindings.json`. The files are copies, so a change of the settings on the Mac has no effect.
 Copilot is turned off, because you should not sign in to the editor. The settings and shortcuts are the personal choice of the author.
-A `.vscode/settings.json` of a repository can override these settings. A link that you open yourself in another window uses
-the language of the browser. Changes that you make in the editor exist only in the browser window. Chrome and macOS can take
+A `.vscode/settings.json` of a repository can override these settings. A link that you open yourself, also with `--browser none`, uses
+the language of the browser. Changes that you make in the editor exist only in the browser window. The browser and macOS can take
 a shortcut before the editor gets it.
 
 The start of a name is enough when only one session matches. Without `--port`, `open` uses the port of the first run.
@@ -147,7 +165,7 @@ the local image, the tools in it and other processes of your account.
 - A probe inside the VM runs once before the local ports open. A failed, missing or inconclusive result stops
   startup. The editor must reject a request without the token and accept one with it.
 - Two TCP listeners on `127.0.0.1` forward traffic to Unix sockets of the VM. A temporary third listener redirects
-  Chrome once, so the editor token stays out of the browser arguments.
+  the browser once, so the editor token stays out of the browser arguments. With `--browser none` it does not exist.
 - The code of a saved session is hostile too. It is never mounted into a VM with a network again.
 - Output of a VM is filtered for control characters and gets a prefix. The editor token is replaced where it appears complete
   in a line. This prevents an accident, not an intention: code in the editor VM can read the token and print it in parts.
@@ -161,8 +179,10 @@ the local image, the tools in it and other processes of your account.
 - Git, npm, pnpm and Bun parse hostile files with public network access. The firewall does not block public services.
 - The startup probe cannot detect later changes. There is no independent comparison of the full VM configuration.
 - The browser runs on the Mac and has network access. Pages can send data out or try to reach local services.
-  Incognito windows can share cookies, including cookies for different ports on 127.0.0.1.
-  Close other incognito windows before use. Avoid concurrent sessions and close all private windows afterwards.
+  Private windows of one browser can share cookies, including cookies for different ports on 127.0.0.1.
+  Close other private windows before use. Avoid concurrent sessions and close all private windows afterwards.
+- clonejail asks the browser for a private window but cannot check the result. If a policy on the Mac turns off incognito mode,
+  Chrome opens a normal window. Firefox shows an error page instead of the editor in this case.
 - The application port has no authentication of its own. Local processes can reach it.
   Do not sign in to the editor or paste credentials into it. Treat copied files as untrusted.
 - There is no automatic cleanup after SIGKILL. If it happens while a VM starts, Apple container can finish the start
@@ -206,7 +226,7 @@ rm -rf ~/.local/state/clonejail
 `mise run check` builds the CLI and runs static checks and tests with fake commands.
 `mise run isolation` uses real Apple VMs and requires the current local image, a running service,
 the default Apple bridge at `192.168.64.1`, Python 3, GitHub and the npm registry.
-It does not build the image or open Chrome.
+It does not build the image or open a browser.
 
 ## License
 

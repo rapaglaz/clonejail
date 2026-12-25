@@ -7,7 +7,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 
 | Failure or risk | Expected result | Test |
 | --- | --- | --- |
-| Unsupported option, engine, URL with credentials or invalid port | Refuse before calling the engine | `TestWrongArguments`, `TestArguments` |
+| Unsupported option, engine, URL with credentials, invalid port or browser, an option without a value or given twice | Refuse before calling the engine | `TestWrongArguments`, `TestArguments` |
 | Service unavailable | Give the start command and leave the service alone | `TestArguments` |
 | License refused, Ctrl+C, end of input or no terminal | No image build, volume creation or download | `TestLicenseRefused`, `TestUpdate` |
 | A question that is not visible, because the output goes to a file, to `/dev/null` or fails | No answer counts, nothing is deleted or built | `TestInvisibleQuestion`, `TestAnswer`, `TestLicenseNotShown` |
@@ -15,7 +15,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 | Messages cannot be shown during cleanup, for example after the window is closed | The VM is removed anyway | `TestCleanupWithoutScreen` |
 | The check of the image fails or is interrupted | An error, never "missing". No license question and no build | `TestImageUnknown` |
 | The port is in use on the Mac, also on all addresses or only on IPv6 | Take another port. The other program keeps its address | `TestBusyPort` |
-| Completion offers a session in use or in an unknown state | Offer only names that the command accepts | `TestZshCompletion`, `TestFishCompletion`, `TestListColumns` |
+| Completion offers a session in use or in an unknown state, or not all browsers | Offer only names that the command accepts, and each browser | `TestZshCompletion`, `TestFishCompletion`, `TestListColumns` |
 | Builder already running | Leave it running. Clean up a new builder also after a build failure. A failed cleanup is a warning and does not change the result of the build | `TestBuilder`, `TestUpdate` |
 | Terminal control characters from the VM | Remove control characters except tabs and newlines | `TestTerminal`, `TestFailures` |
 | Missing ownership, a different role or a foreign resource | Refuse use or removal | `TestFailures` |
@@ -24,9 +24,13 @@ of the installed Apple container and the local image. CI runs only the first gro
 | Ctrl+C during download, startup or probe, followed by a second Ctrl+C | Continue cleanup independently of the interrupted command | `TestInterrupt` |
 | A failed, incomplete or duplicate list, or a successful deletion with a remaining VM | Warn that the VM may still run and keep the volume | `TestFailures` |
 | A remaining volume | Report the manual removal command and keep the state file | `TestClean` |
-| The language of Chrome is not English | The redirect sets a cookie, so the editor is in English | `TestSession` |
+| The language of the browser is not English | The redirect sets a cookie, so the editor is in English | `TestSession` |
 | Editor accepts anonymous access or rejects the token | Refuse the session. Require 403 without the token and 200 or 302 with it | `TestEditor` |
-| A token in process arguments or a reusable redirect | Pass the token by environment to the VM and redirect Chrome once | `TestSession` |
+| A token in process arguments or a reusable redirect | Pass the token by environment to the VM and redirect the browser once | `TestSession`, `TestBrowser` |
+| The editor opens in a normal window | Pass the option for a private window to each browser | `TestBrowser` |
+| `--browser none` | Only the printed link. No browser starts | `TestBrowser` |
+| The browser is not installed | A warning with its name. No other browser starts and the session continues | `TestBrowser` |
+| `open` after a run with another browser | The default browser again, the choice is not saved | `TestOpen`, `TestBrowser` |
 | SIGINT, SIGTERM or SIGHUP during use | Delete the containers and the socket directory, keep the code | `TestSession`, `TestCtrlC` |
 | Ctrl+C in a terminal | Ask only after the removal of the VM is confirmed. Only `y` deletes the code | `TestCtrlC`, `TestNoQuestionWithoutProof` |
 | Keys pressed before the question | They are not an answer | `TestEarlyAnswer` |
@@ -85,4 +89,7 @@ A crash of the Mac is not tested. SIGKILL, a left VM and a simulated failure of 
 
 The program checks isolation at every start of the editor VM with the probe. It does not compare the full engine configuration
 or monitor later changes. The tests do not cover every private subnet, browser policies or isolation of cookies
-between private windows. Chrome uses its existing incognito session.
+between private windows. A browser uses its existing private session.
+
+The tests check only the arguments for the browser, because a fake replaces the launcher. They do not prove that the window is private.
+The arguments for Firefox Developer Edition have never been tried with the real browser.

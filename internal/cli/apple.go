@@ -18,6 +18,7 @@ type session struct {
 	owner, token string
 	url, port    string
 	state        string // directory of the state files
+	browser      browser
 	in           io.Reader
 	out          *screen
 }

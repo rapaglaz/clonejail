@@ -91,6 +91,9 @@ func (s session) serve(ctx context.Context) error {
 		s.out.warn("Port %s is in use on the Mac, so the application gets another address there. In the VM it still uses %s.", s.port, s.port)
 	}
 	fmt.Fprintf(s.out, "Editor %s\nApp %s\nCtrl+C deletes the VM and asks about the code. Save open files first.\n", link, app)
+	if s.browser.app == "" {
+		return s.watch(ctx)
+	}
 	// A single redirect keeps the token out of the process list.
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -104,15 +107,15 @@ func (s session) serve(ctx context.Context) error {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		// Without this cookie the editor takes the language of Chrome. Cookies ignore the port.
+		// Without this cookie the editor takes the language of the browser. Cookies ignore the port.
 		http.SetCookie(w, &http.Cookie{Name: "vscode.nls.locale", Value: "en", Path: "/"})
 		http.Redirect(w, r, link, http.StatusFound)
 	})
 	go server.Serve(l)
 	defer server.Close()
 	defer time.AfterFunc(30*time.Second, func() { server.Close() }).Stop()
-	if err := exec.CommandContext(ctx, "open", "-na", "Google Chrome", "--args", "--incognito", "--new-window", "http://"+l.Addr().String()+path).Run(); err != nil {
-		s.out.warn("Cannot open Chrome. Use the link in a private window.")
+	if err := exec.CommandContext(ctx, "open", s.browser.args("http://"+l.Addr().String()+path)...).Run(); err != nil {
+		s.out.warn("Cannot open %s. Use the link in a private window.", s.browser.app)
 	}
 	return s.watch(ctx)
 }

@@ -79,6 +79,9 @@ func fake(dir string, args []string) int {
 	last := args[len(args)-1]
 	if filepath.Base(os.Args[0]) == "open" {
 		write("opened", last)
+		if fault == "no-browser" {
+			return 1
+		}
 		return 0
 	}
 	switch {
@@ -327,7 +330,7 @@ func (f fixture) wait(t *testing.T, file string) string {
 
 func TestArguments(t *testing.T) {
 	f := setup(t, "off")
-	for _, args := range [][]string{{"http://example.com/x"}, {"https://user:pass@example.com/x"}, {"https://example.com/x?token=abc"}, {"https://example.com/x#abc"}, {sample, "--port"}, {sample, "--port", "65536"}, {sample, "--port", "0"}, {sample, "--port", "1023"}, {sample, "--port", "x"}, {sample, "--ssh"}} {
+	for _, args := range [][]string{{"http://example.com/x"}, {"https://user:pass@example.com/x"}, {"https://example.com/x?token=abc"}, {"https://example.com/x#abc"}, {sample, "--port"}, {sample, "--port", "65536"}, {sample, "--port", "0"}, {sample, "--port", "1023"}, {sample, "--port", "x"}, {sample, "--ssh"}, {sample, "--browser"}, {sample, "--browser", "safari"}, {sample, "--browser", "none", "--browser", "none"}, {sample, "--port", "3000", "--port", "3000"}} {
 		if status, _, _ := run(args...); status != 2 {
 			t.Errorf("accepted %q", args)
 		}

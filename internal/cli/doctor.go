@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -39,16 +38,17 @@ func (s session) doctor(ctx context.Context, home string) bool {
 		s.out.done("State directory %s", s.state)
 	}
 
-	chrome := false
-	for _, dir := range []string{"/Applications", filepath.Join(home, "Applications")} {
-		if _, err := os.Stat(filepath.Join(dir, "Google Chrome.app")); err == nil {
-			chrome = true
+	var installed []string
+	for _, b := range browsers {
+		if b.installed(home) {
+			installed = append(installed, b.name)
 		}
 	}
-	if chrome {
-		s.out.done("Google Chrome")
-	} else {
-		s.out.warn("Google Chrome not found. Open the printed link in a private window of another browser.")
+	if len(installed) > 0 {
+		s.out.done("Browsers: %s", strings.Join(installed, ", "))
+	}
+	if !browsers[0].installed(home) {
+		s.out.warn("%s not found. Choose another browser with --browser, or open the printed link in a private window.", browsers[0].app)
 	}
 
 	if _, err := exec.LookPath("container"); err != nil {
