@@ -182,13 +182,14 @@ echo verified`
 	}
 }
 
-// The server must read the settings of the image, and the cookie must win over the language of the browser.
+// The server must read the settings and shortcuts of the image, and the cookie must win over the language of the browser.
 func (s session) checkEditor(t *testing.T, output string) {
 	t.Helper()
 	const settings = `cd ~/.vscode-server/data
 test -n "$(find logs -mindepth 1 -newer ~/.clonejail-token)"
 theme="$(node -p 'JSON.parse(require("node:fs").readFileSync("Machine/settings.json"))["workbench.colorTheme"]')"
-grep -qF "\"id\":\"$theme\"" ~/.vscode/cli/serve-web/*/extensions/theme-defaults/package.json`
+grep -qF "\"id\":\"$theme\"" ~/.vscode/cli/serve-web/*/extensions/theme-defaults/package.json
+~/.vscode/cli/serve-web/*/bin/code-server --list-extensions | grep -qx clonejail.keybindings`
 	s.must(t, "exec", s.name("vm"), "sh", "-ec", settings)
 
 	link := regexp.MustCompile(`http://127\.0\.0\.1:\d+/\?tkn=\w+`).FindString(output)
@@ -214,7 +215,7 @@ grep -qF "\"id\":\"$theme\"" ~/.vscode/cli/serve-web/*/extensions/theme-defaults
 			t.Fatalf("status %d, wrong language with the cookie %q: %v", resp.StatusCode, test.cookie, err)
 		}
 	}
-	t.Log("editor in English with the settings of the image")
+	t.Log("editor in English with the settings and shortcuts of the image")
 }
 
 // Only the browser launcher is replaced. Each step is a process of its own in a terminal with real keys.

@@ -33,10 +33,13 @@ RUN code serve-web --host 127.0.0.1 --port 8000 --without-connection-token \
         sleep 1; \
     done; \
     if [ "$status" != 200 ]; then cat /tmp/serve.log; exit 1; fi; \
-    rm -f /tmp/serve.log
+    rm -f /tmp/serve.log /home/node/.vscode-server/extensions/extensions.json
 
 # The server reads its own settings here. Those of a user are in the browser, and a private window forgets them.
 COPY --chown=node:node settings.json /home/node/.vscode-server/data/Machine/settings.json
+# Shortcuts have no such file, so an extension without code adds them. The server finds it only when it makes the list
+# of extensions itself, so the empty list of the first start is removed above.
+COPY --chown=node:node keybindings.json /home/node/.vscode-server/extensions/clonejail.keybindings-1.0.0/package.json
 
 # A .pnpmfile.mjs runs even with --ignore-scripts, and a repository can pin another pnpm to download.
 # Environment variables take precedence over the pnpm-workspace.yaml of the repository.

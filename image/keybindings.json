@@ -1,0 +1,64 @@
+{
+  "name": "keybindings",
+  "displayName": "Shortcuts of clonejail",
+  "description": "Contains no code. A private window forgets the shortcuts of a user, so they come from the image.",
+  "publisher": "clonejail",
+  "version": "1.0.0",
+  "engines": { "vscode": "*" },
+  "contributes": {
+    "keybindings": [
+      { "key": "ctrl+cmd+m", "command": "markdown.reopenAsSource", "when": "!terminalFocus && activeCustomEditorId == 'vscode.markdown.preview.editor'" },
+      { "key": "ctrl+cmd+m", "command": "markdown.reopenAsPreview", "when": "editorFocus && !terminalFocus && !notebookEditorFocused && editorLangId == markdown && activeCustomEditorId != 'vscode.markdown.preview.editor'" },
+
+      { "key": "shift+enter", "command": "workbench.action.terminal.sendSequence", "when": "terminalFocus", "args": { "text": "\\\r" } },
+      { "key": "ctrl+enter", "command": "workbench.action.terminal.sendSequence", "when": "terminalFocus", "args": { "text": "\\\r" } },
+
+      { "key": "cmd+shift+[Slash]", "command": "runCommands", "when": "editorTextFocus && !editorReadonly", "args": { "commands": ["editor.action.commentLine", "cursorDown"] } },
+      { "key": "alt+cmd+\\", "command": "editor.action.blockComment", "when": "editorTextFocus && !editorReadonly" },
+      { "key": "shift+alt+a", "command": "-editor.action.blockComment", "when": "editorTextFocus && !editorReadonly" },
+
+      { "key": "alt+shift+t", "command": "workbench.action.tasks.terminate", "when": "taskRunning" },
+      { "key": "alt+shift+r", "command": "workbench.action.tasks.restartTask", "when": "taskRunning" },
+      { "key": "alt+shift+e", "command": "workbench.action.tasks.runTask" },
+
+      { "key": "ctrl+alt+'", "command": "workbench.action.terminal.new", "when": "terminalProcessSupported || terminalWebExtensionContributedProfile" },
+      { "key": "ctrl+;", "command": "runCommands", "when": "!panelVisible", "args": { "commands": ["workbench.action.togglePanel", "workbench.action.toggleMaximizedPanel", "workbench.action.focusPanel"] } },
+      { "key": "ctrl+;", "command": "runCommands", "when": "panelVisible && !panelMaximized", "args": { "commands": ["workbench.action.toggleMaximizedPanel", "workbench.action.focusPanel"] } },
+      { "key": "ctrl+;", "command": "runCommands", "when": "panelVisible && panelMaximized && panelFocus", "args": { "commands": ["workbench.action.toggleMaximizedPanel", "workbench.action.togglePanel"] } },
+      { "key": "ctrl+;", "command": "workbench.action.focusPanel", "when": "panelVisible && panelMaximized && !panelFocus" },
+      { "key": "ctrl+'", "command": "workbench.action.terminal.focus", "when": "!terminalFocus" },
+      { "key": "ctrl+'", "command": "runCommands", "when": "terminalFocus && panelMaximized", "args": { "commands": ["workbench.action.toggleMaximizedPanel", "workbench.action.focusActiveEditorGroup"] } },
+      { "key": "ctrl+'", "command": "runCommands", "when": "terminalFocus && !panelMaximized", "args": { "commands": ["workbench.action.focusActiveEditorGroup", "workbench.action.terminal.toggleTerminal"] } },
+      { "key": "ctrl+alt+;", "command": "workbench.action.terminal.focus", "when": "!terminalFocus" },
+      { "key": "ctrl+alt+;", "command": "workbench.action.focusActiveEditorGroup", "when": "terminalFocus" },
+      { "key": "cmd+alt+ctrl+[", "command": "workbench.action.terminal.focusPrevious", "when": "terminalFocus" },
+      { "key": "cmd+alt+ctrl+]", "command": "workbench.action.terminal.focusNext", "when": "terminalFocus" },
+      { "key": "ctrl+alt+cmd+'", "command": "workbench.action.terminal.kill" },
+      { "key": "ctrl+alt+t", "command": "workbench.action.terminal.newWithCwd", "when": "editorTextFocus", "args": { "cwd": "${fileDirname}" } },
+
+      { "key": "ctrl+alt+[", "command": "workbench.action.previousEditor" },
+      { "key": "ctrl+alt+]", "command": "workbench.action.nextEditor" },
+      { "key": "ctrl+cmd+left", "command": "workbench.action.moveEditorToLeftGroup", "when": "!terminalFocus" },
+      { "key": "ctrl+cmd+right", "command": "workbench.action.moveEditorToRightGroup", "when": "!terminalFocus" },
+      { "key": "ctrl+cmd+up", "command": "workbench.action.moveEditorToAboveGroup", "when": "!terminalFocus" },
+      { "key": "ctrl+cmd+down", "command": "workbench.action.moveEditorToBelowGroup", "when": "!terminalFocus" },
+      { "key": "ctrl+cmd+left", "command": "-workbench.action.moveEditorToPreviousGroup" },
+      { "key": "ctrl+cmd+right", "command": "-workbench.action.moveEditorToNextGroup" },
+      { "key": "ctrl+alt+cmd+\\", "command": "workbench.action.navigateEditorGroups" },
+
+      { "key": "ctrl+alt+cmd+o", "command": "workbench.action.openRecent" },
+      { "key": "ctrl+alt+cmd+b", "command": "git.checkout", "when": "!virtualWorkspace" },
+      { "key": "shift+cmd+.", "command": "breadcrumbs.toggle" },
+      { "key": "shift+cmd+.", "command": "-breadcrumbs.toggleToOn", "when": "!config.breadcrumbs.enabled" },
+      { "key": "escape", "command": "workbench.action.focusActiveEditorGroup", "when": "!panelFocus && !editorFocus && !searchViewletFocus" },
+      { "key": "ctrl+alt+l", "command": "editor.action.formatDocument", "when": "editorHasDocumentFormattingProvider && editorTextFocus && !editorReadonly && !inCompositeEditor" },
+      { "key": "shift+alt+f", "command": "-editor.action.formatDocument", "when": "editorHasDocumentFormattingProvider && editorTextFocus && !editorReadonly && !inCompositeEditor" },
+      { "key": "alt+cmd+f12", "command": "workbench.action.toggleZenMode", "when": "!isAuxiliaryWindowFocusedContext" },
+      { "key": "cmd+k z", "command": "-workbench.action.toggleZenMode", "when": "!isAuxiliaryWindowFocusedContext" },
+      { "key": "ctrl+shift+m", "command": "-editor.action.toggleTabFocusMode" },
+      { "key": "ctrl+cmd+i", "command": "workbench.action.closeAuxiliaryBar", "when": "auxiliaryBarVisible" },
+      { "key": "ctrl+cmd+i", "command": "runCommands", "when": "!auxiliaryBarVisible", "args": { "commands": ["workbench.action.toggleAuxiliaryBar", "workbench.action.focusAuxiliaryBar"] } },
+      { "key": "alt+cmd+b", "command": "workbench.action.toggleAuxiliaryBar" }
+    ]
+  }
+}
