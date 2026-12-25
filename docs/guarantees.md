@@ -64,7 +64,8 @@ an inconclusive result.
 `TestAppleSession` clones `octocat/Hello-World` over HTTPS. Only the browser launcher is replaced. Each step is a separate
 process in a terminal. The test checks the probe, the editor response, the application port and a connection attempt
 from the VM. It writes one file to `/work` and one to the home directory, then answers the question after Ctrl+C with Enter.
-The server must read `image/settings.json`, know its theme and answer a German browser in English when the cookie is set.
+The server must read `image/settings.json`, know its theme and the extension with the shortcuts, and answer a German
+browser in English when the cookie is set.
 After `open` the first file is there, the second one is not, and the VM is still offline.
 Then the process gets SIGKILL, `clean` removes the VM and `open` still finds the file. A VM of the same session that the test
 starts after `clean` stands for a late start: a second `clean` removes it. At the end, the answer `y` must leave
