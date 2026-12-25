@@ -1,4 +1,4 @@
-# Image of the VMs: Node.js, pnpm, Git and the VS Code server. It holds no credentials and no
+# Image of the VMs: Node.js, pnpm, Bun, Git and the VS Code server. It holds no credentials and no
 # configuration of the host.
 ARG NODE_IMAGE=docker.io/library/node:26-trixie-slim
 FROM ${NODE_IMAGE}
@@ -11,7 +11,8 @@ RUN apt-get update -qq \
     && apt-get install -y -qq --no-install-recommends \
         ca-certificates curl g++ git less libatomic1 make nftables procps python3 >/dev/null \
     && rm -rf /var/lib/apt/lists/*
-RUN npm install --global --no-fund --no-audit pnpm@latest && pnpm --version
+RUN npm install --global --no-fund --no-audit pnpm@latest bun@latest \
+    && pnpm --version && bun --version
 RUN arch="$(dpkg --print-architecture)"; \
     if [ "$arch" = amd64 ]; then arch=x64; fi; \
     curl -fsSL "https://update.code.visualstudio.com/latest/cli-linux-${arch}/stable" \
@@ -20,6 +21,7 @@ RUN arch="$(dpkg --print-architecture)"; \
 
 # The mode is set here, because the umask of clonejail makes the files private to their owner
 COPY --chmod=755 bridge.js fetch.sh guard.sh probe.js start.sh /opt/clonejail/
+RUN install -m 644 /dev/null /opt/clonejail/bunfig.toml
 RUN install -d -o node -g node /work /run/clonejail
 USER node
 
