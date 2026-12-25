@@ -1,55 +1,147 @@
 # clonejail
 
-Run repositories you do not trust in a disposable VM on macOS, with VS Code in your browser.
+Open a public Git repository in a disposable Apple VM with VS Code in the browser.
+This is a personal tool for inspecting unfamiliar code. See the [security model](#security-model) before use.
 
-> [!WARNING]
-> **Under construction, do not use it.** The program only shows its help and version. Nothing described below protects
-> you yet: [docs/guarantees.md](docs/guarantees.md) shows what works.
+**Ctrl+C deletes the VM and then asks whether to delete the code too.** Only the answer `y` deletes it.
+A saved session can be opened again in a new VM. Closing the browser leaves the session running.
 
-It is meant for the take-home task of an unknown recruiter or the pull request with a strange dependency.
-`npm install` alone can run code that reads your SSH keys. In clonejail that code should find an empty machine.
+## Run
 
-You will need a Mac with Apple silicon, macOS 26 or later and [Apple container](https://github.com/apple/container).
+Use an Apple silicon Mac with macOS 26 or later, [Apple container](https://github.com/apple/container) and
+[mise](https://mise.jdx.dev/). Automatic opening of the editor requires Google Chrome.
 
-## Planned commands
+```sh
+mise run install
+container system start
+~/.local/bin/clonejail https://github.com/octocat/Hello-World
+```
 
-| Command | What it will do |
+Start the service only if it is stopped. clonejail leaves the service running.
+`mise run install` also installs the completions for zsh and fish into `~/.local/share`. They work in a new terminal.
+For zsh, `~/.local/share/zsh/site-functions` must be in `fpath` before `compinit`. The completions offer the names of the sessions.
+To run from the checkout without installation, use `mise run build` and `./dist/clonejail`.
+
+Before each image build, read the [VS Code Server license](https://code.visualstudio.com/license/server).
+Enter or `y` accepts it, `n` or Ctrl+C refuses it. Without a terminal the answer is always no. The build downloads the server from Microsoft. The answer is never saved.
+The image stays on the Mac and is reused until its input files change or you run `clonejail update`. Do not publish it.
+
+Use a plain HTTPS URL without credentials, a query or a fragment. Private repositories are unsupported.
+The download VM clones the repository and installs dependencies with npm or pnpm if applicable.
+For a Yarn or Bun lockfile, the download script skips installation when there is no npm or pnpm lockfile.
+If the installation fails, for example because of a private package, the code is kept and a line with `CLONEJAIL_SKIPPED`
+is printed. `open` does not repeat the installation. Download the repository again when the cause is gone.
+
+```sh
+clonejail https://github.com/owner/project --port 3000
+```
+
+The port defaults to 4200, the port of `ng serve`, and accepts values from 1024 to 65535.
+Start your application on that port in the terminal of the web editor. If a program on the Mac already uses the port,
+clonejail takes another free port on the Mac, and the application keeps its port in the VM. Open the printed application link
+in the same private window. The editor uses a separate local port. Its printed link contains a token, so keep it private.
+
+## Sessions
+
+| Command | Effect |
 | --- | --- |
-| `run <url\|name>` | Download the code if needed, start the VM and open the editor |
-| `list` | Show all repositories and their state |
-| `check <name>` | Verify the isolation again |
-| `stop <name>` | Stop the VM and keep the code |
-| `kill <name>` | Delete the VM and the code |
-| `update` | Rebuild the image with current versions |
+| `clonejail <url> [--port N]` | Download a repository into a new session, for example `hello-world-k3fq` |
+| `clonejail open <name> [--port N]` | Open the saved code in a new VM. `reopen` is the same command |
+| `clonejail list` | Show the name, state, port and URL of all sessions. `ls` is the same command |
+| `clonejail clean` | Show leftovers, ask once and remove them. Saved code is kept |
+| `clonejail purge <name>` | Delete a session that is not in use, with its code, after a question |
+| `clonejail purge --all` | Show all sessions, ask once and delete them with their code. Sessions in use or in an unknown state are skipped |
+| `clonejail update` | Build the image again without a cache. Saved sessions use it from the next `open` |
+| `clonejail doctor` | Check the setup and the sessions. It changes nothing |
+
+Keep clonejail in its own terminal tab, not in the background. The process forwards the ports and asks about the code.
+
+The start of a name is enough when only one session matches. Without `--port`, `open` uses the port of the first run.
+
+A saved session contains everything in `/work`: the code, your changes and `node_modules`. Processes, user settings
+and extensions of the editor and the history of the terminal are not saved. `open` downloads nothing, gives the saved
+volume only to a VM without a network and repeats the isolation check.
+
+Enter, a second Ctrl+C, a closed window, SIGTERM and input without a terminal keep the code. A failed clone, an interrupted
+download and one that takes longer than 20 minutes are deleted without a question. If the removal of the VM
+cannot be confirmed, there is no question and the code stays.
+
+| State | Meaning | `open` | `clean` | `purge` |
+| --- | --- | --- | --- | --- |
+| `active` | Another clonejail uses it | refuses | skips it | refuses |
+| `saved` | Code without a VM | opens it | skips it | deletes it |
+| `interrupted` | Saved code, a VM is left | removes the VM and opens it | removes the VM, keeps the code | deletes it |
+| `incomplete` | The download or the deletion did not finish | refuses | removes everything that is left | removes everything that is left |
+| `unknown` | The state file or the labels cannot be trusted | refuses | skips it | refuses |
+
+After SIGKILL or a crash the VM may still run, but the two ports are closed. Run `clonejail list` and `clonejail clean`.
+For an `unknown` session, `clonejail doctor` prints the reason and the commands for a manual removal.
+Check the names and the labels `clonejail.owner` and `clonejail.role` before you use them:
+
+```sh
+container list --all --format json
+container volume list --format json
+```
+
+The state files are in `~/.local/state/clonejail/sessions`. Do not edit or delete them, because a session without
+its file is `unknown`.
+
+Lines of the VM start with `vm │` in the terminal. Text without this prefix comes from clonejail or from Apple container.
+Very long lines are cut. `NO_COLOR` turns the colours off. Output of programs that you start in the editor stays in the editor.
 
 ## Security model
 
-This is the goal, not the current state.
+Treat the repository, its dependencies and configuration as hostile. Trust the Mac, Apple container,
+the local image, the tools in it and other processes of your account.
 
-Hostile are the source code, the dependencies and every configuration file of the repository. They must not reach files,
-credentials or networks of the Mac, or another repository.
-
-- **One VM per repository**, on its own volume. No directory, agent or variable of the Mac is passed to it.
-- **Downloading and running are separate.** The download has a network without private ranges, and runs no code of the
-  repository. The code then runs in a second VM without a network interface.
-- **Two Unix sockets lead out of the VM:** the editor and one port of the application. On the Mac they are reachable only
-  at `127.0.0.1`.
-- **The isolation is verified** before the editor opens, at the start and at every reopening. No answer is not a yes.
-- **No answer is not "stopped" either.** When Apple container does not confirm that a VM is gone, clonejail says that it may
-  still be running.
+- The download VM uses nftables to block private network ranges and the ranges for documentation.
+  It allows DNS to its configured resolver and public IPv4 traffic. It drops privileges before Git and the package manager run.
+  Installation scripts and pnpm hooks are disabled.
+- The second VM runs as `node` with `--network none` and `--cap-drop ALL`. Only the session volume is mounted.
+  No Mac directory, SSH agent or host credentials are passed into the VM.
+- A probe inside the VM runs once before the local ports open. A failed, missing or inconclusive result stops
+  startup. The editor must reject a request without the token and accept one with it.
+- Two TCP listeners on `127.0.0.1` forward traffic to Unix sockets of the VM. A temporary third listener redirects
+  Chrome once, so the editor token stays out of the browser arguments.
+- The code of a saved session is hostile too. It is never mounted into a VM with a network again.
+- Output of a VM is filtered for control characters and gets a prefix. The editor token is replaced where it appears complete
+  in a line. This prevents an accident, not an intention: code in the editor VM can read the token and print it in parts.
+- Cleanup checks ownership and confirms removal with a new list before deleting the volume.
+  [Tests and limits](docs/guarantees.md) describe what has been verified.
 
 ## Known limits
 
-- A vulnerability in the hypervisor of macOS, the kernel of the VM, Apple container or the browser can break the isolation.
-- The browser runs on the Mac and has a network. A page of the VM can send data out through it, and can try to reach
-  `localhost` and the LAN like any web page.
-- Signing in to GitHub or Settings Sync in that editor gives untrusted code the token.
-- During the download Git, npm and pnpm parse hostile files with a public network.
-- After untrusted code ran, the VM can lie about itself. Only the answer of Apple container counts then.
-- Anything you copy out of the VM is still untrusted.
-- One command at a time works with a repository. `stop` and `kill` take away its containers even then, but fail and ask you
-  to interrupt the other command, because it could still start a VM.
-- clonejail neither starts nor stops the service of Apple container.
+- A vulnerability in the hypervisor, VM kernel, container runtime, image or browser can break isolation.
+  The program makes no guarantee about seccomp or no-new-privileges in the editor VM.
+- Git, npm and pnpm parse hostile files with public network access. The firewall does not block public services.
+- The startup probe cannot detect later changes. There is no independent comparison of the full VM configuration.
+- The browser runs on the Mac and has network access. Pages can send data out or try to reach local services.
+  Incognito windows can share cookies, including cookies for different ports on 127.0.0.1.
+  Close other incognito windows before use. Avoid concurrent sessions and close all private windows afterwards.
+- The application port has no authentication of its own. Local processes can reach it.
+  Do not sign in to the editor or paste credentials into it. Treat copied files as untrusted.
+- There is no automatic cleanup after SIGKILL. If it happens while a VM starts, Apple container can finish the start
+  after `clonejail clean`. A saved session is `interrupted` again, so repeat `clonejail clean`. After an unfinished download
+  the state file is already deleted. The late VM is `unknown`, `clean` skips it and it has network access. `clonejail doctor`
+  prints the command that deletes it.
+- Only `/work` has a size limit of 20 GB. The root disk of a VM can grow up to about 500 GB in Apple container 1.8.0, so
+  hostile code can fill the disk of the Mac. Ctrl+C deletes the VM together with this disk.
+- The firewall of the download VM cannot detect a redirect to the Mac from a public address. Do not create one with
+  `container system dns create --localhost`.
+- After SIGKILL an idle process `container logs --follow` can stay. It holds neither the VM nor the session.
+  Find it with `pgrep -fl 'container logs --follow clonejail-'` and stop it with `kill`.
+- Unsaved changes in the browser are lost at Ctrl+C. Save the files first.
+- An `unknown` session keeps its code, but `open` refuses it. What happens with it is your decision.
+- Avoid concurrent image builds because they share the Apple builder. clonejail never deletes an old image. After
+  a change of the image files it keeps its old tag, otherwise it stays without a tag. `container image list` shows the images,
+  `clonejail doctor` prints the tag in use. Delete an old one with `container image delete clonejail:<tag>`.
+
+## Tests
+
+`mise run check` builds the CLI and runs static checks and tests with fake commands.
+`mise run isolation` uses real Apple VMs and requires the current local image, a running service,
+the default Apple bridge at `192.168.64.1`, Python 3, GitHub and the npm registry.
+It does not build the image or open Chrome.
 
 ## License
 

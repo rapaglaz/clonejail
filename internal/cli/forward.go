@@ -1,0 +1,138 @@
+package cli
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os/exec"
+	"syscall"
+	"time"
+)
+
+func forward(l net.Listener, path string) {
+	for c, err := l.Accept(); err == nil; c, err = l.Accept() {
+		go func(c net.Conn) {
+			defer c.Close()
+			u, err := net.Dial("unix", path)
+			if err != nil {
+				return
+			}
+			defer u.Close()
+			go func() { io.Copy(u, c); u.(*net.UnixConn).CloseWrite() }()
+			io.Copy(c, u)
+		}(c)
+	}
+}
+
+var watchInterval = 3 * time.Second // tests shorten it
+
+// watch returns when a list proves that the VM ended. The log cannot tell: "logs --follow" of Apple container 1.8.0
+// keeps running after the end of the VM.
+func (s session) watch(ctx context.Context) error {
+	quiet := s
+	quiet.out = newScreen(io.Discard)
+	warned := false
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(watchInterval):
+		}
+		vm, err := quiet.find(ctx, "vm")
+		if err == missing || err == nil && vm.Status.State == "stopped" {
+			return errors.New("the VM stopped on its own")
+		}
+		if err != nil && ctx.Err() == nil && !warned {
+			warned = true
+			s.out.warn("Cannot check the VM, the session continues: %v", err)
+		}
+	}
+}
+
+// listen takes another free port when somebody on the Mac uses this one. Listening alone does not show it: macOS
+// allows 127.0.0.1:4200 next to a program on *:4200, whose address would then lead into the VM.
+func listen(port string) (net.Listener, error) {
+	for _, host := range []string{"127.0.0.1", "::1"} {
+		if c, err := net.DialTimeout("tcp", net.JoinHostPort(host, port), time.Second); err == nil {
+			c.Close()
+			return net.Listen("tcp4", "127.0.0.1:0")
+		}
+	}
+	l, err := net.Listen("tcp4", "127.0.0.1:"+port)
+	if errors.Is(err, syscall.EADDRINUSE) {
+		return net.Listen("tcp4", "127.0.0.1:0")
+	}
+	return l, err
+}
+
+func (s session) serve(ctx context.Context) error {
+	var web, app string
+	for _, p := range []struct{ name, port string }{{"app", s.port}, {"web", "0"}} {
+		l, err := listen(p.port)
+		if err != nil {
+			return err
+		}
+		defer l.Close()
+		go forward(l, s.sockets()+"/"+p.name+".sock")
+		web = "http://" + l.Addr().String() + "/"
+		if p.name == "app" {
+			app = web
+		}
+	}
+	link := web + "?tkn=" + s.token
+	if err := reachable(ctx, web, link); err != nil {
+		return err
+	}
+	if app != "http://127.0.0.1:"+s.port+"/" {
+		s.out.warn("Port %s is in use on the Mac, so the application gets another address there. In the VM it still uses %s.", s.port, s.port)
+	}
+	fmt.Fprintf(s.out, "Editor %s\nApp %s\nCtrl+C deletes the VM and asks about the code. Save open files first.\n", link, app)
+	// A single redirect keeps the token out of the process list.
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	path := "/" + rand.Text()
+	mux := http.NewServeMux()
+	server := http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: mux}
+	mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
+		if l.Close() != nil {
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		http.Redirect(w, r, link, http.StatusFound)
+	})
+	go server.Serve(l)
+	defer server.Close()
+	defer time.AfterFunc(30*time.Second, func() { server.Close() }).Stop()
+	if err := exec.CommandContext(ctx, "open", "-na", "Google Chrome", "--args", "--incognito", "--new-window", "http://"+l.Addr().String()+path).Run(); err != nil {
+		s.out.warn("Cannot open Chrome. Use the link in a private window.")
+	}
+	return s.watch(ctx)
+}
+
+func reachable(ctx context.Context, web, link string) error {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	client := http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	for _, url := range []string{web, link} {
+		for ctx.Err() == nil {
+			req, _ := http.NewRequestWithContext(ctx, "GET", url, nil)
+			resp, err := client.Do(req)
+			if err == nil {
+				resp.Body.Close()
+				code := resp.StatusCode
+				if url == web && code != 403 || url == link && code != 200 && code != 302 {
+					return fmt.Errorf("unexpected editor status %d", code)
+				}
+				break
+			}
+			time.Sleep(250 * time.Millisecond)
+		}
+	}
+	return ctx.Err()
+}

@@ -23,14 +23,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Install mise
+      # Without fish the test of its completion is skipped
+      - name: Install mise and fish
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
           HOMEBREW_NO_INSTALL_CLEANUP: 1
-        run: brew install --quiet mise
+        run: brew install --quiet mise fish
       - name: Install the tools of mise.toml
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: mise install
-      - name: Checks
+      # The owner must accept the VS Code Server license before any image build.
+      - name: Check CLI and scripts without building the image
         run: mise run check

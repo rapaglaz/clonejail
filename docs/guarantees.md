@@ -1,42 +1,76 @@
-# Guarantees
+# Guarantees of a session
 
-What clonejail must guarantee, and where `pre-clonejail` tested it. A scenario is a Go test, or a section of a shell test in
-quotes. The new test can look different, but it has to cover the same case.
+The tests cover the cases below. A fake command tests decisions of the CLI. A real VM tests the behaviour
+of the installed Apple container and the local image. CI runs only the first group.
 
-**Planned** means that nothing protects you yet. **Works** needs a test that fails without the protection.
+## CLI and fake commands
 
-| Guarantee | Scenario in `pre-clonejail` | Stage | State |
-| --- | --- | --- | --- |
-| Unknown commands and options are refused | `cli_test.sh`, new: `TestWrongArguments` | 1 | Works |
-| **State and containers** | | | |
-| Only safe names and `https://` URLs are accepted | `TestNameFromURL`, `cli_test.sh` | 2 | Planned |
-| Output of a VM cannot control the terminal | `TestSanitize` | 2 | Planned |
-| A killed command leaves no half-written state | `TestPutReplacesTheFile`, `TestCreateIsAllOrNothing`, `TestDeleteLeavesNoHalfRepository` | 2 | Planned |
-| One command at a time changes a repository | `TestLock`, `TestLockOfADeletedRepository` | 2 | Planned |
-| Containers and volumes of somebody else are never used or removed | `TestResourceNames`, `TestResourceLists`, `cli_test.sh` | 2 | Planned |
-| A command that hangs has a limit, also with an open output | `TestReadIsLimitedWithAnOpenOutput` | 2 | Planned |
-| A cleanup has one limit in total, and Ctrl+C does not end it | `TestCleanupHasOneBudget`, `TestSecondInterruptDoesNotEndTheCleanup` | 2 | Planned |
-| A removal counts only when a new list confirms it | `cli_test.sh` | 2 | Planned |
-| A failed list or a stopped service means unknown, not stopped | `cli_test.sh`, "Damaged state" | 2 | Planned |
-| `stop` and `kill` during another command remove its containers, change no state and no volume, and fail | New | 2 | Planned |
-| **Image and isolation** | | | |
-| The license of VS Code Server is never accepted silently | `cli_test.sh` | 3 | Planned |
-| The download runs no code of the repository | `TestIsolation` | 3 | Planned |
-| The download does not reach private networks or the Mac | `TestIsolation` | 3 | Planned |
-| An incomplete download never starts | "What an interrupted clone or kill leaves behind", "SIGKILL" | 3 | Planned |
-| The VM has no network, privileges, directories or credentials of the Mac | `TestIsolation` | 3 | Planned |
-| Only a VM with exactly the expected configuration is accepted | `TestInspectFindings`, `testLooseOptions` | 3 | Planned |
-| A missing field or no answer is unclear, not isolated | "No answer is not a bad configuration: nothing is opened, and nothing is taken away by run and shell" | 3 | Planned |
-| A probe without a clear answer proves nothing | "A probe without a clear answer proves nothing" | 3 | Planned |
-| `check` has a limit, and stops a VM that is not isolated | `TestCheckHasALimit`, `testFailedCheck` | 3 | Planned |
-| A failed or interrupted start leaves no VM, or says that it may still run | `cli_test.sh` | 3 | Planned |
-| **Editor** | | | |
-| Only the VM that passed the verification of its own start opens | `testVerifiedVM`, "Nobody opens a VM whose verification is not done" | 4 | Planned |
-| The configuration is checked again before a VM reopens | "A running VM with a bad configuration" | 4 | Planned |
-| The ports listen only on `127.0.0.1` | New, `TestIsolation` only connects to that address | 4 | Planned |
-| Only the own port forwarding is ended, and it is never forgotten | `TestForwarderIsNotForgotten`, `TestNewForwarderIsNotForgotten`, `TestFailedRemovalClosesForwarder` | 4 | Planned |
-| The port forwarding does not keep the lock | `TestForwarderDoesNotKeepTheLock` | 4 | Planned |
-| Every repository has its own browser data, deleted only after the browser ended | `TestFindBrowser`, `TestBrowserDataSurvivesAFailedPs`, `TestOpenBrowserSurvivesAnError` | 4 | Planned |
-| The token of the editor is not in the process list | `cli_test.sh` | 4 | Planned |
+| Failure or risk | Expected result | Test |
+| --- | --- | --- |
+| Unsupported option, engine, URL with credentials or invalid port | Refuse before calling the engine | `TestWrongArguments`, `TestArguments` |
+| Service unavailable | Give the start command and leave the service alone | `TestArguments` |
+| License refused, Ctrl+C, end of input or no terminal | No image build, volume creation or download | `TestLicenseRefused`, `TestUpdate` |
+| A question that is not visible, because the output goes to a file, to `/dev/null` or fails | No answer counts, nothing is deleted or built | `TestInvisibleQuestion`, `TestAnswer`, `TestLicenseNotShown` |
+| An answer without the end of the line or with more than 100 characters | It does not count, also when it starts with `y` | `TestAnswer` |
+| Messages cannot be shown during cleanup, for example after the window is closed | The VM is removed anyway | `TestCleanupWithoutScreen` |
+| The check of the image fails or is interrupted | An error, never "missing". No license question and no build | `TestImageUnknown` |
+| The port is in use on the Mac, also on all addresses or only on IPv6 | Take another port. The other program keeps its address | `TestBusyPort` |
+| Completion offers a session in use or in an unknown state | Offer only names that the command accepts | `TestZshCompletion`, `TestFishCompletion`, `TestListColumns` |
+| Builder already running | Leave it running. Clean up a new builder also after a build failure. A failed cleanup is a warning and does not change the result of the build | `TestBuilder`, `TestUpdate` |
+| Terminal control characters from the VM | Remove control characters except tabs and newlines | `TestTerminal`, `TestFailures` |
+| Missing ownership, a different role or a foreign resource | Refuse use or removal | `TestFailures` |
+| Failed download or remaining download VM | Do not start the editor VM. Delete an unfinished download without a question | `TestFailures`, `TestInterrupt` |
+| Probe exits with 1 or 2, returns no output or hangs | No editor link. Remove the VM and keep the code | `TestFailures`, `TestProbeTimeout`, `TestOpenFailures` |
+| Ctrl+C during download, startup or probe, followed by a second Ctrl+C | Continue cleanup independently of the interrupted command | `TestInterrupt` |
+| A failed, incomplete or duplicate list, or a successful deletion with a remaining VM | Warn that the VM may still run and keep the volume | `TestFailures` |
+| A remaining volume | Report the manual removal command and keep the state file | `TestClean` |
+| Editor accepts anonymous access or rejects the token | Refuse the session. Require 403 without the token and 200 or 302 with it | `TestEditor` |
+| A token in process arguments or a reusable redirect | Pass the token by environment to the VM and redirect Chrome once | `TestSession` |
+| SIGINT, SIGTERM or SIGHUP during use | Delete the containers and the socket directory, keep the code | `TestSession`, `TestCtrlC` |
+| Ctrl+C in a terminal | Ask only after the removal of the VM is confirmed. Only `y` deletes the code | `TestCtrlC`, `TestNoQuestionWithoutProof` |
+| Keys pressed before the question | They are not an answer | `TestEarlyAnswer` |
+| SIGKILL during download or use | `incomplete` or `interrupted`. `clean` deletes the code only in the first case | `TestKilled` |
+| A VM of a saved session that starts after `clean` | `interrupted` again, a second `clean` removes it, the code stays | `TestKilled` |
+| A VM of an unfinished download that starts after `clean` | `unknown`. `clean` skips it, `doctor` prints the command that deletes it | `TestKilled` |
+| Empty, damaged, unreadable or missing state file | `unknown`. No command changes the session or creates the file | `TestUnknownState` |
+| Name, URL, port, owner or role in the labels do not fit | `unknown`, nothing removed | `TestUnknownLabels` |
+| State cannot be saved before the download | No volume | `TestSyncFailure` |
+| State cannot be saved after the download or at `open` | No editor VM, the code is kept. When the file still contains `C`, the message names `clean` and not `open` | `TestSyncFailure` |
+| State file deleted or replaced while waiting for the lock | Refuse | `TestLock` |
+| Session starts or changes while `clean` or `purge` asks | Not touched | `TestCleanDecidesAgain` |
+| Session is opened and saved again while `purge` asks | Not deleted, although the state is the same as before | `TestPurgeAfterUse`, `TestPurgeAll` |
+| `clean` and saved code | Never deleted. `clean <name>` is refused and names `purge` | `TestClean`, `TestWrongArguments` |
+| `purge --all` with sessions in use or in an unknown state | Skip and name them, delete the others after one question | `TestPurgeAll`, `TestUnknownState` |
+| `open` or `purge <name>` of an active session, a name with more than one match | Refuse | `TestOpen`, `TestPick` |
+| `open` without the image or the volume | Refuse, download and create nothing | `TestOpenFailures` |
+| A failed list | An error, never "no sessions" | `TestListError` |
+| `update` without consent or with a failed build | The current image stays | `TestUpdate` |
+| `doctor` without the command, service or image | A hint, status 1 and no command that changes something | `TestDoctor` |
+| VM output with control characters, an imitated question, the complete token in a line or an endless line | Filter, prefix, token replaced, limit, no wrapping in the terminal | `TestVMLog`, `TestScreen`, `TestLogOfSession` |
+| The VM ends on its own | Close the ports, keep the code | `TestVMStops` |
 
-A different result than in `pre-clonejail` is wanted in one case: a port forwarding with a relative directory is not recognized as our own.
+## Real Apple VMs
+
+`TestAppleDownload` checks the same test server on the Mac before and after the firewall rules.
+The registry must remain reachable and the ranges for documentation must be refused. The probe must detect an internet route in this VM.
+The test substitutes a local fixture for Git and runs the image's fetch script with npm and pnpm.
+Each manager must create its lockfile without creating the postinstall marker. In a separate offline VM,
+running each script explicitly must create its marker. A damaged lockfile must keep the code, a failed clone must be an error. An access error during the socket check must give
+an inconclusive result.
+
+`TestAppleSession` clones `octocat/Hello-World` over HTTPS. Only the browser launcher is replaced. Each step is a separate
+process in a terminal. The test checks the probe, the editor response, the application port and a connection attempt
+from the VM. It writes one file to `/work` and one to the home directory, then answers the question after Ctrl+C with Enter.
+After `open` the first file is there, the second one is not, and the VM is still offline.
+Then the process gets SIGKILL, `clean` removes the VM and `open` still finds the file. A VM of the same session that the test
+starts after `clean` stands for a late start: a second `clean` removes it. At the end, the answer `y` must leave
+no container, volume or state file.
+
+## Scope
+
+A crash of the Mac is not tested. SIGKILL, a left VM and a simulated failure of `Sync` stand for it.
+`TestUpdate` uses a fake build. The real build needs the consent of the owner to the license.
+
+The program checks isolation at every start of the editor VM with the probe. It does not compare the full engine configuration
+or monitor later changes. The tests do not cover every private subnet, browser policies or isolation of cookies
+between private windows. Chrome uses its existing incognito session.

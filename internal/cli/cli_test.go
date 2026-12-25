@@ -8,7 +8,7 @@ import (
 
 func run(args ...string) (status int, stdout, stderr string) {
 	var out, err bytes.Buffer
-	status = Run(args, &out, &err)
+	status = Run(args, strings.NewReader("no\n"), &out, &err)
 	return status, out.String(), err.String()
 }
 
@@ -21,9 +21,11 @@ func TestHelp(t *testing.T) {
 }
 
 func TestVersion(t *testing.T) {
-	status, stdout, stderr := run("--version")
-	if fields := strings.Fields(stdout); status != 0 || len(fields) != 2 || fields[0] != "clonejail" || stderr != "" {
-		t.Errorf("status %d, stdout %q, stderr %q", status, stdout, stderr)
+	for _, command := range []string{"version", "--version"} {
+		status, stdout, stderr := run(command)
+		if fields := strings.Fields(stdout); status != 0 || len(fields) != 2 || fields[0] != "clonejail" || stderr != "" {
+			t.Errorf("%s: status %d, stdout %q, stderr %q", command, status, stdout, stderr)
+		}
 	}
 }
 
@@ -39,6 +41,25 @@ func TestWrongArguments(t *testing.T) {
 		{[]string{"help", "--unknown"}, `Unexpected argument: "--unknown"`},
 		{[]string{"--version", "x"}, `Unexpected argument: "x"`},
 		{[]string{"\x1b[31m"}, `Unknown command or option: "\x1b[31m"`},
+		{[]string{"open"}, `Missing name after: "open"`},
+		{[]string{"open", ""}, `Invalid name: ""`},
+		{[]string{"open", "../x"}, `Invalid name: "../x"`},
+		{[]string{"clean", ""}, `Unexpected argument: ""`},
+		{[]string{"clean", "x"}, "clonejail purge x"},
+		{[]string{"clean", "--all"}, `Unexpected argument: "--all"`},
+		{[]string{"purge"}, `Missing name or --all after: "purge"`},
+		{[]string{"purge", ""}, `Invalid name: ""`},
+		{[]string{"purge", "--force"}, `Invalid name: "--force"`},
+		{[]string{"purge", "x", "--all"}, `Unexpected argument: "--all"`},
+		{[]string{"purge", "--all", "x"}, `Unexpected argument: "x"`},
+		{[]string{"open", "--all"}, `Invalid name: "--all"`},
+		{[]string{"open", "x", "--port", "80"}, `Invalid port: "80"`},
+		{[]string{"open", "x", "--port", "04200"}, `Invalid port: "04200"`},
+		{[]string{"list", "x"}, `Unexpected argument: "x"`},
+		{[]string{"purge", "x", "y"}, `Unexpected argument: "y"`},
+		{[]string{"purge", "x", "--port", "4200"}, `Unexpected argument: "--port"`},
+		{[]string{"update", "--force"}, `Unexpected argument: "--force"`},
+		{[]string{"doctor", "x"}, `Unexpected argument: "x"`},
 		// There is only one engine
 		{[]string{"--engine", "docker"}, `Unknown command or option: "--engine"`},
 	} {
@@ -48,14 +69,11 @@ func TestWrongArguments(t *testing.T) {
 	}
 }
 
-// A command moves out of this list when it works. Until then the help must not promise it.
-func TestPlannedCommands(t *testing.T) {
-	for _, command := range []string{"run", "list", "check", "stop", "kill", "update"} {
+// The scope is closed: these commands of the predecessor do not come back.
+func TestNoOtherCommands(t *testing.T) {
+	for _, command := range []string{"run", "check", "stop", "kill", "shell", "logs"} {
 		if status, stdout, _ := run(command); status != 2 || stdout != "" {
 			t.Errorf("%s: status %d, stdout %q", command, status, stdout)
-		}
-		if strings.Contains(usage, "clonejail "+command) {
-			t.Errorf("the help shows %s", command)
 		}
 	}
 }

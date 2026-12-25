@@ -1,0 +1,484 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"syscall"
+	"text/tabwriter"
+	"time"
+)
+
+// A session has one state file with exactly one byte. Its lock tells whether the session is in use.
+const (
+	creating byte = 'C' // the download did not finish, clean may delete the volume
+	ready    byte = 'R' // the code is saved, only purge or the answer after Ctrl+C deletes it
+)
+
+const (
+	active      = "active"
+	saved       = "saved"
+	interrupted = "interrupted"
+	incomplete  = "incomplete"
+	unknown     = "unknown"
+)
+
+var (
+	errBusy = errors.New("the session is in use by another clonejail")
+	errGone = errors.New("the session was deleted in the meantime")
+
+	validOwner = regexp.MustCompile(`^[a-z2-7]{26}$`)
+	ownName    = regexp.MustCompile(`^clonejail-([a-z2-7]{26})-(vm|fetch|work)$`)
+	notInName  = regexp.MustCompile(`[^a-z0-9]+`)
+
+	syncFile = (*os.File).Sync // tests replace it, because a real disk does not fail on request
+)
+
+func (s session) file() string    { return filepath.Join(s.state, s.owner) }
+func (s session) sockets() string { return "/tmp/cj-" + s.owner }
+
+// title is computed from the URL and the owner, so a label with another name is detected.
+func (s session) title() string {
+	url := strings.TrimSuffix(s.url, "/")
+	name := strings.TrimSuffix(url[strings.LastIndex(url, "/")+1:], ".git")
+	name = strings.Trim(notInName.ReplaceAllString(strings.ToLower(name), "-"), "-")
+	if len(name) > 40 {
+		name = strings.TrimRight(name[:40], "-")
+	}
+	if name == "" {
+		name = "repo"
+	}
+	return name + "-" + s.owner[:min(4, len(s.owner))]
+}
+
+func mark(f *os.File, state byte) error {
+	_, err := f.WriteAt([]byte{state}, 0)
+	return errors.Join(err, syncFile(f))
+}
+
+// readMark returns 0 for everything that is not exactly one known byte.
+func readMark(f *os.File) byte {
+	buf := make([]byte, 2)
+	if n, _ := f.ReadAt(buf, 0); n == 1 && (buf[0] == creating || buf[0] == ready) {
+		return buf[0]
+	}
+	return 0
+}
+
+// create makes the state file before the volume. The caller keeps it open because it holds the lock.
+func (s session) create() (*os.File, error) {
+	if err := os.MkdirAll(s.state, 0o700); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(s.file(), os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	err = s.flock(f, syscall.LOCK_EX)
+	if err == nil {
+		err = errors.Join(mark(f, creating), syncDir(s.state))
+	}
+	if err != nil {
+		// No volume exists yet.
+		err = errors.Join(fmt.Errorf("cannot save the state of the session, nothing downloaded: %w", err), os.Remove(s.file()))
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+func syncDir(path string) error {
+	dir, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return dir.Sync()
+}
+
+// lock never creates the file: a missing one must stay visible as an unknown state.
+func (s session) lock(how int) (*os.File, error) {
+	mode := os.O_RDWR
+	if how == syscall.LOCK_SH {
+		mode = os.O_RDONLY
+	}
+	f, err := os.OpenFile(s.file(), mode, 0)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.flock(f, how); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+func (s session) flock(f *os.File, how int) error {
+	// "list" holds a shared lock for a moment, which must not look like a running session.
+	deadline := time.Now().Add(time.Second)
+	for {
+		err := syscall.Flock(int(f.Fd()), how|syscall.LOCK_NB)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EINTR) {
+			return err
+		}
+		if how == syscall.LOCK_SH || time.Now().After(deadline) {
+			return errBusy
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	// The previous owner of the lock could have deleted the file after we opened it.
+	mine, err := f.Stat()
+	current, pathErr := os.Lstat(s.file())
+	if errors.Is(pathErr, os.ErrNotExist) || err == nil && pathErr == nil && !os.SameFile(mine, current) {
+		return errGone
+	}
+	return errors.Join(err, pathErr)
+}
+
+type inventory struct{ containers, volumes map[string]resource }
+
+func (s session) inventory(ctx context.Context) (inventory, error) {
+	containers, err := s.resources(ctx, false)
+	if err != nil {
+		return inventory{}, err
+	}
+	volumes, err := s.resources(ctx, true)
+	return inventory{containers, volumes}, err
+}
+
+type entry struct {
+	session
+	name, status string
+	mark         byte
+	info         os.FileInfo // of the state file, when it was read
+	roles        []string    // resources that exist
+	problem      string      // why the state is unknown
+}
+
+// inspect decides from the content of the state file and a list. It does not know whether the session is in use.
+func (s session) inspect(all inventory, mark byte) entry {
+	e := entry{session: s, name: "clonejail-" + s.owner, status: unknown, mark: mark}
+	e.url, e.port = "", ""
+	if mark == 0 {
+		e.problem = "the state file is missing, unreadable or damaged"
+	}
+	for _, role := range []string{"vm", "fetch", "work"} {
+		from := all.containers
+		if role == "work" {
+			from = all.volumes
+		}
+		r, ok := from[s.name(role)]
+		if !ok {
+			continue
+		}
+		e.roles = append(e.roles, role)
+		if !s.owns(r, role) {
+			e.problem = "unexpected labels of " + r.ID
+			continue
+		}
+		if role == "work" {
+			labels := r.Configuration.Labels
+			from := session{owner: s.owner, url: labels["clonejail.url"], port: labels["clonejail.port"]}
+			if !validURL.MatchString(from.url) || !validPort(from.port) || from.title() != labels["clonejail.name"] {
+				e.problem = "invalid name, URL or port in the labels of " + r.ID
+				continue
+			}
+			e.name, e.url, e.port = from.title(), from.url, from.port
+		}
+	}
+	hasCode := slices.Contains(e.roles, "work")
+	switch {
+	case e.problem != "":
+	case mark == creating || !hasCode:
+		// Without a volume only the rest of a deletion is left.
+		e.status = incomplete
+	case len(e.roles) > 1:
+		e.status = interrupted
+	default:
+		e.status = saved
+	}
+	return e
+}
+
+// entries is only for display and selection. Before a change, hold reads everything again under the lock.
+func (s session) entries(ctx context.Context) ([]entry, error) {
+	// The list comes before the files: a new session creates its file first, so it never looks like a foreign volume.
+	all, err := s.inventory(ctx)
+	if err != nil {
+		return nil, err
+	}
+	files, err := os.ReadDir(s.state)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	owners := map[string]bool{}
+	for _, file := range files {
+		if validOwner.MatchString(file.Name()) {
+			owners[file.Name()] = true
+		}
+	}
+	var entries []entry
+	for _, found := range []map[string]resource{all.containers, all.volumes} {
+		for id, r := range found {
+			if match := ownName.FindStringSubmatch(id); match != nil {
+				owners[match[1]] = true
+			} else if r.Configuration.Labels["clonejail.owner"] != "" {
+				entries = append(entries, entry{name: printable(id), status: unknown, problem: "the name does not match the labels"})
+			}
+		}
+	}
+	for owner := range owners {
+		one := s
+		one.owner = owner
+		f, err := one.lock(syscall.LOCK_SH)
+		var content byte
+		var info os.FileInfo
+		if err == nil {
+			content = readMark(f)
+			info, _ = f.Stat()
+			f.Close()
+		}
+		e := one.inspect(all, content)
+		e.info = info
+		if errors.Is(err, errBusy) {
+			e.status, e.problem = active, ""
+		}
+		entries = append(entries, e)
+	}
+	slices.SortFunc(entries, func(a, b entry) int { return strings.Compare(a.name, b.name) })
+	return entries, nil
+}
+
+// hold takes the lock first and reads the state after it. The caller closes the file.
+func (s session) hold(ctx context.Context) (*os.File, entry, error) {
+	f, err := s.lock(syscall.LOCK_EX)
+	if err != nil {
+		return nil, entry{}, err
+	}
+	all, err := s.inventory(ctx)
+	if err != nil {
+		f.Close()
+		return nil, entry{}, err
+	}
+	return f, s.inspect(all, readMark(f)), nil
+}
+
+func (s session) pick(ctx context.Context, name string) (entry, error) {
+	entries, err := s.entries(ctx)
+	if err != nil {
+		return entry{}, err
+	}
+	var exact, partial []entry
+	for _, e := range entries {
+		if e.name == name {
+			exact = append(exact, e)
+		}
+		if strings.HasPrefix(e.name, name) {
+			partial = append(partial, e)
+		}
+	}
+	if len(exact) == 0 {
+		exact = partial
+	}
+	switch len(exact) {
+	case 0:
+		return entry{}, fmt.Errorf("no session %s\nShow all with: clonejail list", name)
+	case 1:
+		return exact[0], nil
+	}
+	var names []string
+	for _, e := range exact {
+		names = append(names, e.name)
+	}
+	return entry{}, fmt.Errorf("%s matches more than one session: %s", name, strings.Join(names, ", "))
+}
+
+func (e entry) refuse() error {
+	switch e.status {
+	case active:
+		return fmt.Errorf("%s: %w", e.name, errBusy)
+	case incomplete:
+		return fmt.Errorf("%s is incomplete and cannot be opened\nRemove it with: clonejail clean", e.name)
+	}
+	return fmt.Errorf("the state of %s is unknown: %s\nNothing was changed. See: clonejail doctor", e.name, e.problem)
+}
+
+func (s session) list(ctx context.Context) error {
+	if err := s.available(ctx); err != nil {
+		return err
+	}
+	entries, err := s.entries(ctx)
+	if err != nil {
+		return err
+	}
+	if len(entries) == 0 {
+		fmt.Fprintln(s.out, "No sessions.")
+		return nil
+	}
+	var text strings.Builder
+	table := tabwriter.NewWriter(&text, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(table, "NAME\tSTATE\tPORT\tURL")
+	for _, e := range entries {
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", e.name, e.status, e.port, e.url)
+	}
+	table.Flush()
+	fmt.Fprint(s.out, text.String())
+	return nil
+}
+
+func (s session) reopen(stop stops, name, port string) error {
+	if err := s.available(stop.first); err != nil {
+		return err
+	}
+	chosen, err := s.pick(stop.first, name)
+	if err != nil {
+		return err
+	}
+	if chosen.status != saved && chosen.status != interrupted {
+		return chosen.refuse()
+	}
+	if found, err := s.hasImage(stop.first); err != nil {
+		return err
+	} else if !found {
+		return errors.New("the image is missing and open downloads nothing\nBuild it with: clonejail update")
+	}
+	f, e, err := chosen.hold(stop.first)
+	if err != nil {
+		return fmt.Errorf("%s: %w", chosen.name, err)
+	}
+	defer f.Close()
+	if e.status != saved && e.status != interrupted {
+		return e.refuse()
+	}
+	// The R that was read can exist only in memory after an earlier failed Sync. A new write makes it durable.
+	if err := mark(f, ready); err != nil {
+		return fmt.Errorf("cannot save the state of %s, not opened, the code is kept: %w", e.name, err)
+	}
+	if err := e.removeVMs(); err != nil {
+		return err
+	}
+	if port != "" {
+		e.port = port
+	}
+	return e.edit(stop)
+}
+
+// clean never deletes saved code.
+func (s session) clean(stop stops) error {
+	if err := s.available(stop.first); err != nil {
+		return err
+	}
+	entries, err := s.entries(stop.first)
+	if err != nil {
+		return err
+	}
+	var selected []entry
+	for _, e := range entries {
+		if e.status == interrupted || e.status == incomplete {
+			selected = append(selected, e)
+		}
+	}
+	if len(selected) == 0 {
+		s.out.done("Nothing to clean")
+		return nil
+	}
+	return s.removeAll(stop, selected, false, "Remove these leftovers? Saved code is kept. [y/N] ")
+}
+
+// purge deletes saved code too, of one session or of all.
+func (s session) purge(stop stops, name string) error {
+	if err := s.available(stop.first); err != nil {
+		return err
+	}
+	if name != allSessions {
+		e, err := s.pick(stop.first, name)
+		if err != nil {
+			return err
+		}
+		if e.status == active || e.status == unknown {
+			return e.refuse()
+		}
+		return s.removeAll(stop, []entry{e}, true, "Delete this session with its code? [y/N] ")
+	}
+	entries, err := s.entries(stop.first)
+	if err != nil {
+		return err
+	}
+	var selected []entry
+	for _, e := range entries {
+		if e.status == active || e.status == unknown {
+			s.out.warn("Skipped %s: %s", e.name, e.status)
+			continue
+		}
+		selected = append(selected, e)
+	}
+	if len(selected) == 0 {
+		s.out.done("Nothing to purge")
+		return nil
+	}
+	return s.removeAll(stop, selected, true, fmt.Sprintf("Delete all listed sessions (%d) with their code? [y/N] ", len(selected)))
+}
+
+func (s session) removeAll(stop stops, selected []entry, code bool, question string) error {
+	for _, e := range selected {
+		what := "delete everything"
+		if !code && e.status == interrupted {
+			what = "delete the VM, keep the code"
+		}
+		fmt.Fprintf(s.out, "%s  %s  %s  %s\n", e.name, e.status, e.url, what)
+	}
+	if !s.interactive() {
+		return errors.New("the question before a removal needs a terminal, nothing removed")
+	}
+	if answer, _ := s.ask(stop.first, question); answer != "y" {
+		fmt.Fprintln(s.out, "Nothing removed.")
+		return nil
+	}
+	var failed error
+	for _, e := range selected {
+		if stop.first.Err() != nil {
+			return errors.Join(failed, context.Cause(stop.first))
+		}
+		if err := e.tidy(code); err != nil {
+			failed = errors.Join(failed, fmt.Errorf("%s: %w", e.name, err))
+			continue
+		}
+		s.out.done("Removed %s", e.name)
+	}
+	return failed
+}
+
+// tidy deletes the code only on request or when the download never finished.
+func (e entry) tidy(code bool) error {
+	f, now, err := e.hold(context.Background())
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	// The state alone is not enough: every open writes R again, so the time shows a session that was used and saved.
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if now.status != e.status || now.mark != e.mark || !os.SameFile(info, e.info) || !info.ModTime().Equal(e.info.ModTime()) {
+		return errors.New("the session was used or changed in the meantime, nothing removed")
+	}
+	if code || now.mark == creating {
+		return now.deleteAll()
+	}
+	if err := now.removeVMs(); err != nil {
+		return err
+	}
+	if err := now.require(context.Background(), "work"); err != missing {
+		return err
+	}
+	return os.Remove(now.file())
+}

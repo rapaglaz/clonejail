@@ -1,0 +1,75 @@
+package cli
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestVMLog(t *testing.T) {
+	const token = "SECRETTOKEN"
+	for _, test := range []struct {
+		name  string
+		parts []string
+		want  string
+	}{
+		{"prefix", []string{"Delete the code too? [y/N]\nEditor http://x\n"}, "vm │ Delete the code too? [y/N]\nvm │ Editor http://x\n"},
+		{"split control sequence", []string{"a\x1b", "[2J\xc2", "\x9bb\r\n"}, "vm │ a[2Jb\n"},
+		{"split letter", []string{"Zo\xc3", "\xa9\n"}, "vm │ Zoé\n"},
+		{"token", []string{"tkn=SECRET", "TOKEN\n", "tkn=SECRET\x1bTOKEN\n"}, "vm │ tkn=<token>\nvm │ tkn=<token>\n"},
+		{"no end", []string{"last"}, "vm │ last\n"},
+		{"empty line", []string{"\n"}, "vm │ \n"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var out strings.Builder
+			log := vmLog{out: newScreen(&out), token: token}
+			for _, part := range test.parts {
+				if n, err := log.Write([]byte(part)); n != len(part) || err != nil {
+					t.Fatal(n, err)
+				}
+			}
+			log.close()
+			if out.String() != test.want {
+				t.Fatalf("%q, want %q", out.String(), test.want)
+			}
+		})
+	}
+	t.Run("endless line", func(t *testing.T) {
+		var out strings.Builder
+		log := vmLog{out: newScreen(&out)}
+		for range 1000 {
+			log.Write([]byte(strings.Repeat("x", 4096)))
+		}
+		if len(log.line) > lineLimit || out.Len() != 0 {
+			t.Fatal("line without a limit", len(log.line))
+		}
+		log.Write([]byte("\nnext\n"))
+		if want := vmPrefix + strings.Repeat("x", lineLimit) + " …\n" + vmPrefix + "next\n"; out.String() != want {
+			t.Fatalf("%q", out.String())
+		}
+	})
+}
+
+func TestScreen(t *testing.T) {
+	var out strings.Builder
+	o := &screen{w: &out, tty: true, color: true}
+	log := vmLog{out: o}
+	log.Write([]byte("npm error x\nnpm warn y\nplain\n"))
+	o.done("ready")
+	// Without wrapping, the rest of a long line cannot start in the first column without the prefix.
+	want := "\x1b[?7l" + red + "vm │ npm error x" + reset + "\x1b[?7h\n" +
+		"\x1b[?7l" + yellow + "vm │ npm warn y" + reset + "\x1b[?7h\n" +
+		"\x1b[?7l" + gray + "vm │ plain" + reset + "\x1b[?7h\n" +
+		green + "✓" + reset + " ready\n"
+	if out.String() != want {
+		t.Fatalf("wrapped or wrong colours: %q", out.String())
+	}
+	out.Reset()
+	o.color = false // NO_COLOR
+	log.Write([]byte("error\n"))
+	if out.String() != "\x1b[?7lvm │ error\x1b[?7h\n" {
+		t.Fatalf("%q", out.String())
+	}
+	if o := newScreen(&out); o.tty || o.color {
+		t.Fatal("colours without a terminal")
+	}
+}

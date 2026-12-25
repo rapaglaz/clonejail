@@ -1,34 +1,47 @@
 # Instructions for AI coding agents
 
-`clonejail` will run hostile repositories on the owner's Mac. A mistake here removes a security boundary without any visible
-symptom. Read "Security model" in `README.md` and `docs/guarantees.md` first.
+Read the security model in README.md and docs/guarantees.md first. A repository and its dependencies are hostile.
 
 ## Commands
 
-- `mise run check`: build, format, `go vet` and unit tests. It starts no VM, so green checks do not prove the isolation.
-- `mise run fmt`: formats the code.
-- `mise run changelog:preview`: notes of the next release. It needs at least one commit.
+- `mise run check` builds the CLI, runs gofmt, go vet, shellcheck, shfmt and tests with fake commands under the race detector.
+- `mise run isolation` checks real Apple VMs. It requires the existing image for this checkout. Run it after changes
+  to the image, VM options, forwarding or cleanup. If the image is missing, ask the owner to run the CLI first.
+- `mise run fmt` formats Go and shell files.
+- `mise run install` replaces `~/.local/bin/clonejail` and the completions of zsh and fish. Run it only on request.
 
-`main.go` only starts the package `internal/cli`.
+## Scope
 
-## Complexity
+- Keep the program small enough for one person to review. Describe a concrete failure before adding a protection.
+- Use only the Go standard library and Apple container. Keep main.go as the entry point to internal/cli.
+- The features are complete. Do not add commands, options, another engine, a database or a background process.
+- The volume in Apple container is the record of a session. One state file per session in
+  `~/.local/state/clonejail/sessions` adds one byte (`C` creating, `R` ready) and the lock.
+- Change a guarantee only with the owner's agreement. Add a test that fails without the protection and identify
+  whether it uses a fake or a real VM in docs/guarantees.md.
+- Use English for names, comments and Conventional Commits.
 
-The predecessor `pre-clonejail` doubled in two days with almost no new feature. So:
+## Sessions
 
-- One person must be able to review the whole program.
-- A protection is added only when a hostile repository or ordinary use can really do harm without it. Write down that
-  scenario first. Everything else becomes a known limit in `README.md`.
-- Prefer to remove a behavior instead of adding a mechanism for it.
-- Nothing for the future: no interface for other engines, no option or helper that nobody uses yet.
-- Simpler must not mean weaker. A guarantee in `docs/guarantees.md` goes away only by a decision of the owner.
+- Only a new session creates a state file, with `O_EXCL`. Every other command opens it without `O_CREATE`.
+- `R` overwrites `C` in place. A rename would replace the file that holds the lock.
+- Save `C` before the volume exists and `R` before the editor VM starts. Check the error of the write and of `Sync`.
+  `open` writes `R` again, because an `R` that was read is not proof that it is on the disk.
+- Take the lock, check that the path is still the same file, then read the byte and a new Apple list. Only then decide.
+- Never delete the volume of a session with `R`, except after `y` at Ctrl+C or in `purge`. `clean` never does it.
+  Never delete the volume of a session with an unknown state.
+- Remove the state file last, under the lock, when lists confirm that the containers and the volume are gone.
 
-## Rules
+## Boundaries
 
-- Only the standard library of Go: a tool against hostile dependencies has none.
-- Apple container is the only engine. A Dockerfile is just the format of the image.
-- No answer, an error or a missing field means "unknown", never "stopped" and never "isolated".
-- `pre-clonejail` is a source to read. Take a function together with its test, in the stage that needs it.
-- A guarantee becomes "works" in `docs/guarantees.md` only together with a test that fails without it. Say whether that test uses
-  a fake or a real VM.
-- The help shows only commands that work.
-- Comments, names and commit messages are in English, commits follow Conventional Commits.
+- Never accept the VS Code Server license for the owner or publish the image. CI must never build the image.
+  Enter accepts the license, but only in a terminal.
+- Leave the Apple service alone. Preserve a builder that was running before the build.
+- All Apple commands go through session.container. Give each a limit and separate its process group from the terminal.
+- Check names, resource types, owners and roles. Confirm removals by listing. Failure of a list means unknown.
+  Keep the volume until the removal of both containers is confirmed. Cleanup has its own deadline.
+- Run Git and the package manager only after the guard drops privileges. Never run repository scripts with a network.
+- Keep the editor VM offline with all capabilities dropped. Never mount a host directory or pass an agent.
+- Open only loopback ports and only after the startup probe succeeds. Unknown results must stop startup.
+- Write VM output only through vmLog, which filters it, adds the prefix and removes the token.
+  Keep tokens out of process arguments.
