@@ -24,6 +24,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 | Ctrl+C during download, startup or probe, followed by a second Ctrl+C | Continue cleanup independently of the interrupted command | `TestInterrupt` |
 | A failed, incomplete or duplicate list, or a successful deletion with a remaining VM | Warn that the VM may still run and keep the volume | `TestFailures` |
 | A remaining volume | Report the manual removal command and keep the state file | `TestClean` |
+| The language of Chrome is not English | The redirect sets a cookie, so the editor is in English | `TestSession` |
 | Editor accepts anonymous access or rejects the token | Refuse the session. Require 403 without the token and 200 or 302 with it | `TestEditor` |
 | A token in process arguments or a reusable redirect | Pass the token by environment to the VM and redirect Chrome once | `TestSession` |
 | SIGINT, SIGTERM or SIGHUP during use | Delete the containers and the socket directory, keep the code | `TestSession`, `TestCtrlC` |
@@ -63,6 +64,7 @@ an inconclusive result.
 `TestAppleSession` clones `octocat/Hello-World` over HTTPS. Only the browser launcher is replaced. Each step is a separate
 process in a terminal. The test checks the probe, the editor response, the application port and a connection attempt
 from the VM. It writes one file to `/work` and one to the home directory, then answers the question after Ctrl+C with Enter.
+The server must read `image/settings.json`, know its theme and answer a German browser in English when the cookie is set.
 After `open` the first file is there, the second one is not, and the VM is still offline.
 Then the process gets SIGKILL, `clean` removes the VM and `open` still finds the file. A VM of the same session that the test
 starts after `clean` stands for a late start: a second `clean` removes it. At the end, the answer `y` must leave
