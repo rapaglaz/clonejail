@@ -54,8 +54,12 @@ Enter or `y` accepts it, `n` or Ctrl+C refuses it. Without a terminal the answer
 The image stays on the Mac and is reused until its input files change or you run `clonejail update`. Do not publish it.
 
 Use a plain HTTPS URL without credentials, a query or a fragment. Private repositories are unsupported.
-The download VM clones the repository and installs dependencies with npm or pnpm if applicable.
-For a Yarn or Bun lockfile, the download script skips installation when there is no npm or pnpm lockfile.
+The download VM clones the repository and installs dependencies with pnpm, npm or Bun.
+It checks for `pnpm-lock.yaml` first, then `package-lock.json` or `npm-shrinkwrap.json`, then `bun.lock` or `bun.lockb`.
+With only `yarn.lock` it skips installation. Without a lockfile, a `packageManager` value starting with `bun@`
+in `package.json` selects Bun. The version comes from the image.
+During the download Bun ignores the project's `bunfig.toml` and `.env` files.
+In the offline editor you can use `bun run` and `bun test` with the project's configuration.
 If the installation fails, for example because of a private package, the code is kept and a line with `CLONEJAIL_SKIPPED`
 is printed. `open` does not repeat the installation. Download the repository again when the cause is gone.
 
@@ -132,7 +136,7 @@ the local image, the tools in it and other processes of your account.
 
 - The download VM uses nftables to block private network ranges and the ranges for documentation.
   It allows DNS to its configured resolver and public IPv4 traffic. It drops privileges before Git and the package manager run.
-  Installation scripts and pnpm hooks are disabled.
+  Installation scripts, pnpm hooks and the Bun scanner configured by the repository are disabled.
 - The second VM runs as `node` with `--network none` and `--cap-drop ALL`. Only the session volume is mounted.
   No Mac directory, SSH agent or host credentials are passed into the VM.
 - A probe inside the VM runs once before the local ports open. A failed, missing or inconclusive result stops
@@ -149,7 +153,7 @@ the local image, the tools in it and other processes of your account.
 
 - A vulnerability in the hypervisor, VM kernel, container runtime, image or browser can break isolation.
   The program makes no guarantee about seccomp or no-new-privileges in the editor VM.
-- Git, npm and pnpm parse hostile files with public network access. The firewall does not block public services.
+- Git, npm, pnpm and Bun parse hostile files with public network access. The firewall does not block public services.
 - The startup probe cannot detect later changes. There is no independent comparison of the full VM configuration.
 - The browser runs on the Mac and has network access. Pages can send data out or try to reach local services.
   Incognito windows can share cookies, including cookies for different ports on 127.0.0.1.

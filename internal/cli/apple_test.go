@@ -91,38 +91,65 @@ printf '%s\n' '{"name":"fixture","version":"1.0.0","scripts":{"postinstall":"tou
 if [ "$manager" = pnpm ]; then
     echo 'packages: ["."]' >repo/pnpm-workspace.yaml
     echo 'import fs from "node:fs"; fs.writeFileSync("hook", ""); export const hooks = {}' >repo/.pnpmfile.mjs
+elif [ "$manager" = bun ] || [ "$manager" = bun-locked ] || [ "$manager" = bun-legacy ]; then
+    mkdir repo/dep
+    echo '{"name":"dep","version":"1.0.0"}' >repo/dep/package.json
+    package_manager=''
+    if [ "$manager" = bun ]; then
+        package_manager='"packageManager":"bun@1.5.0",'
+    elif [ "$manager" = bun-locked ]; then
+        cp bun/bun.lock repo/
+    fi
+    printf '{%s"name":"fixture","dependencies":{"dep":"file:./dep"},"scripts":{"postinstall":"touch marker"}}\n' "$package_manager" >repo/package.json
+    if [ "$manager" = bun-legacy ]; then
+        printf '%s\n' '[install]' 'saveTextLockfile = false' >repo/bunfig.toml
+        (cd repo && bun install --offline --ignore-scripts --lockfile-only)
+        test ! -e repo/node_modules
+        cp repo/bun.lockb original.lockb
+    fi
+    echo 'BUN_CONFIG_SKIP_INSTALL_PACKAGES=1' >repo/.env
+    printf '%s\n' '[install.security]' 'scanner = "./scan.ts"' >repo/bunfig.toml
+    echo 'import fs from "node:fs"; fs.writeFileSync("hook", ""); export const scanner = {version:"1", scan:async () => []}' >repo/scan.ts
 fi
 GIT
 chmod +x /tmp/tools/git
 export PATH="/tmp/tools:$PATH"
-for manager in npm pnpm; do
+for manager in npm pnpm bun bun-locked bun-legacy; do
     export manager
     /opt/clonejail/fetch.sh https://example.com/o/fixture
     test ! -e repo/marker
     test ! -e repo/hook
-    if [ "$manager" = pnpm ]; then test -f repo/pnpm-lock.yaml; else test -f repo/package-lock.json; fi
+    case "$manager" in
+        npm) test -f repo/package-lock.json ;;
+        pnpm) test -f repo/pnpm-lock.yaml ;;
+        bun*)
+            if [ "$manager" = bun-legacy ]; then cmp original.lockb repo/bun.lockb; else test -f repo/bun.lock; fi
+            test -f repo/node_modules/dep/package.json
+            ;;
+    esac
     mv repo "$manager"
     echo "$manager skipped postinstall"
 done
+cmp bun/bun.lock bun-locked/bun.lock
 test -f pnpm/.pnpmfile.mjs
 echo 'pnpm skipped the hook file'
 # A failed installation keeps the code, a failed clone is an error.
 cat >/tmp/tools/git <<'GIT'
 #!/bin/sh
 set -eu
-test "$manager" != none
+test "$lockfile" != none
 mkdir repo
 echo '{"name":"fixture","version":"1.0.0"}' >repo/package.json
-if [ "$manager" = pnpm ]; then echo '{' >repo/pnpm-lock.yaml; else echo '{' >repo/package-lock.json; fi
+echo '{' >"repo/$lockfile"
 GIT
-for manager in npm pnpm; do
-    export manager
+for lockfile in package-lock.json pnpm-lock.yaml bun.lock bun.lockb; do
+    export lockfile
     /opt/clonejail/fetch.sh https://example.com/o/fixture >/tmp/fetch.log 2>&1
     grep -q '^CLONEJAIL_SKIPPED the installation' /tmp/fetch.log
     test -f repo/package.json
     rm -rf repo
 done
-export manager=none
+export lockfile=none
 if /opt/clonejail/fetch.sh https://example.com/o/fixture; then exit 1; fi
 echo 'code kept after a failed installation'
 `
@@ -151,7 +178,12 @@ func TestAppleDownload(t *testing.T) {
 exec /opt/clonejail/guard.sh sh -ec "$2" sh "$1"`
 	out := run("fetch", "--user", "root", "--cap-add", "CHOWN", "--cap-add", "NET_ADMIN", "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "SETPCAP",
 		imageTag(), "sh", "-ec", before, "sh", "http://192.168.64.1:"+port+"/", download)
-	for _, want := range []string{"registry accessible, Mac blocked", "documentation ranges blocked", "npm skipped postinstall", "pnpm skipped postinstall", "pnpm skipped the hook file", "code kept after a failed installation"} {
+	for _, want := range []string{
+		"registry accessible, Mac blocked", "documentation ranges blocked",
+		"npm skipped postinstall", "pnpm skipped postinstall", "pnpm skipped the hook file",
+		"bun skipped postinstall", "bun-locked skipped postinstall", "bun-legacy skipped postinstall",
+		"code kept after a failed installation",
+	} {
 		if !strings.Contains(out, want) {
 			t.Fatal(out)
 		}
@@ -161,15 +193,22 @@ exec /opt/clonejail/guard.sh sh -ec "$2" sh "$1"`
 		t.Fatal(err)
 	}
 	// Positive control for the marker files, only in the VM without a network.
-	const control = `for manager in npm pnpm; do
+	const control = `for manager in npm pnpm bun; do
     cd "/work/$manager"
     test ! -e marker
     "$manager" run postinstall
     test -f marker
 done
+cd /work/pnpm
 test ! -e hook
 env -u pnpm_config_ignore_pnpmfile pnpm install --offline --ignore-scripts
 test -f hook
+cd /work/bun
+test ! -e hook
+bun install --offline --ignore-scripts --no-env-file
+test -f hook
+echo 'import {test, expect} from "bun:test"; import dep from "dep/package.json"; test("offline", () => expect(dep.name).toBe("dep"))' >offline.test.ts
+bun test offline.test.ts
 # Denied access to a socket proves nothing about its presence.
 status=0
 node -e 'require("node:fs").lstatSync = () => { throw Object.assign(Error(), {code:"EACCES"}) }

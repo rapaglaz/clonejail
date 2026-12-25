@@ -12,15 +12,24 @@ attempt() {
     "$@" || echo "CLONEJAIL_SKIPPED the installation of the dependencies failed, only the code is complete"
 }
 
+# A scanner from bunfig.toml runs even with --ignore-scripts. A .env file can change the installation.
+install_bun() {
+    attempt bun install --ignore-scripts --no-env-file --config=/opt/clonejail/bunfig.toml "$@"
+}
+
 # allow-git=none: an .npmrc of the repository can name another program as "git"
 if [ -f pnpm-lock.yaml ]; then
     attempt pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile
 elif [ -f package-lock.json ] || [ -f npm-shrinkwrap.json ]; then
     attempt npm ci --ignore-scripts --allow-git=none --no-audit --no-fund
-elif [ -f yarn.lock ] || [ -f bun.lock ] || [ -f bun.lockb ]; then
-    echo "CLONEJAIL_SKIPPED Yarn and Bun are not supported, only the code was downloaded"
+elif [ -f bun.lock ] || [ -f bun.lockb ]; then
+    install_bun --frozen-lockfile
+elif [ -f yarn.lock ]; then
+    echo "CLONEJAIL_SKIPPED Yarn is not supported, only the code was downloaded"
 elif [ ! -f package.json ]; then
     echo "CLONEJAIL_SKIPPED no package.json"
+elif grep -q '"packageManager"[[:space:]]*:[[:space:]]*"bun@' package.json; then
+    install_bun
 elif grep -q '"packageManager"[[:space:]]*:[[:space:]]*"pnpm@' package.json || [ -f pnpm-workspace.yaml ]; then
     attempt pnpm install --no-frozen-lockfile --ignore-scripts --ignore-pnpmfile
 else
