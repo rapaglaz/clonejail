@@ -8,9 +8,12 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -170,6 +173,41 @@ echo verified`
 	}
 }
 
+// The server must read the settings of the image, and the cookie must win over the language of the browser.
+func (s session) checkEditor(t *testing.T, output string) {
+	t.Helper()
+	const settings = `cd ~/.vscode-server/data
+test -n "$(find logs -mindepth 1 -newer ~/.clonejail-token)"
+theme="$(node -p 'JSON.parse(require("node:fs").readFileSync("Machine/settings.json"))["workbench.colorTheme"]')"
+grep -qF "\"id\":\"$theme\"" ~/.vscode/cli/serve-web/*/extensions/theme-defaults/package.json`
+	s.must(t, "exec", s.name("vm"), "sh", "-ec", settings)
+
+	link := regexp.MustCompile(`http://127\.0\.0\.1:\d+/\?tkn=\w+`).FindString(output)
+	for _, test := range []struct {
+		cookie string
+		german bool
+	}{{"", true}, {"en", false}} {
+		jar, _ := cookiejar.New(nil)
+		if editor, err := url.Parse(link); err != nil || link == "" {
+			t.Fatal("no link of the editor")
+		} else if test.cookie != "" {
+			jar.SetCookies(editor, []*http.Cookie{{Name: "vscode.nls.locale", Value: test.cookie, Path: "/"}})
+		}
+		req, _ := http.NewRequestWithContext(t.Context(), "GET", link, nil)
+		req.Header.Set("Accept-Language", "de-DE,de")
+		resp, err := (&http.Client{Timeout: 10 * time.Second, Jar: jar}).Do(req)
+		if err != nil {
+			t.Fatal("editor not reachable")
+		}
+		page, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil || resp.StatusCode != 200 || strings.Contains(string(page), "/de-de/nls.messages.js") != test.german {
+			t.Fatalf("status %d, wrong language with the cookie %q: %v", resp.StatusCode, test.cookie, err)
+		}
+	}
+	t.Log("editor in English with the settings of the image")
+}
+
 // Only the browser launcher is replaced. Each step is a process of its own in a terminal with real keys.
 func TestAppleSession(t *testing.T) {
 	if step := os.Getenv("CJ_APPLE_STEP"); step != "" {
@@ -239,6 +277,8 @@ func TestAppleSession(t *testing.T) {
 	if !strings.Contains(c.String(), "ok   no name resolution") {
 		t.Fatal("no answer of the probe")
 	}
+	c.expect(t, "Ctrl+C deletes")
+	s.checkEditor(t, c.String())
 	s.must(t, "exec", vm, "test", "-d", "/work/repo/.git")
 	offline()
 	s.must(t, "exec", "-d", vm, "node", "-e", `require("node:http").createServer((_,r)=>r.end("ready")).listen(`+s.port+`,"127.0.0.1")`)

@@ -35,6 +35,9 @@ RUN code serve-web --host 127.0.0.1 --port 8000 --without-connection-token \
     if [ "$status" != 200 ]; then cat /tmp/serve.log; exit 1; fi; \
     rm -f /tmp/serve.log
 
+# The server reads its own settings here. Those of a user are in the browser, and a private window forgets them.
+COPY --chown=node:node settings.json /home/node/.vscode-server/data/Machine/settings.json
+
 # A .pnpmfile.mjs runs even with --ignore-scripts, and a repository can pin another pnpm to download.
 # Environment variables take precedence over the pnpm-workspace.yaml of the repository.
 # npm_config_nodedir: node-gyp would download the headers of Node.js, the image has them.

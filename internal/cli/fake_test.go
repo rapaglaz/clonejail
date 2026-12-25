@@ -540,6 +540,9 @@ func TestSession(t *testing.T) {
 				if url == link && (r.StatusCode != 302 || !strings.HasSuffix(r.Header.Get("Location"), "?tkn="+token)) || url != link && r.StatusCode != 200 {
 					t.Fatal(url, r.Status)
 				}
+				if url == link && r.Header.Get("Set-Cookie") != "vscode.nls.locale=en; Path=/" {
+					t.Fatal("editor not in English", r.Header)
+				}
 			}
 			if r, err := client.Get(link); err == nil {
 				r.Body.Close()

@@ -104,6 +104,8 @@ func (s session) serve(ctx context.Context) error {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
+		// Without this cookie the editor takes the language of Chrome. Cookies ignore the port.
+		http.SetCookie(w, &http.Cookie{Name: "vscode.nls.locale", Value: "en", Path: "/"})
 		http.Redirect(w, r, link, http.StatusFound)
 	})
 	go server.Serve(l)
