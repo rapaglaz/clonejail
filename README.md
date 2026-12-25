@@ -67,6 +67,11 @@ in the same private window. The editor uses a separate local port. Its printed l
 
 Keep clonejail in its own terminal tab, not in the background. The process forwards the ports and asks about the code.
 
+The editor starts in English, with a dark theme and the settings of `image/settings.json`. The file is a copy, so a change
+of the settings on the Mac has no effect. It turns off Copilot, because you should not sign in to the editor.
+A `.vscode/settings.json` of a repository can override these settings. A link that you open yourself in another window uses
+the language of the browser. Shortcuts of the keyboard and other user settings exist only in the browser window.
+
 The start of a name is enough when only one session matches. Without `--port`, `open` uses the port of the first run.
 
 A saved session contains everything in `/work`: the code, your changes and `node_modules`. Processes, user settings

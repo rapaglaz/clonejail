@@ -8,9 +8,12 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -85,7 +88,10 @@ cat >/tmp/tools/git <<'GIT'
 set -eu
 mkdir repo
 printf '%s\n' '{"name":"fixture","version":"1.0.0","scripts":{"postinstall":"touch marker"}}' >repo/package.json
-if [ "$manager" = pnpm ]; then echo 'packages: ["."]' >repo/pnpm-workspace.yaml; fi
+if [ "$manager" = pnpm ]; then
+    echo 'packages: ["."]' >repo/pnpm-workspace.yaml
+    echo 'import fs from "node:fs"; fs.writeFileSync("hook", ""); export const hooks = {}' >repo/.pnpmfile.mjs
+fi
 GIT
 chmod +x /tmp/tools/git
 export PATH="/tmp/tools:$PATH"
@@ -93,10 +99,13 @@ for manager in npm pnpm; do
     export manager
     /opt/clonejail/fetch.sh https://example.com/o/fixture
     test ! -e repo/marker
+    test ! -e repo/hook
     if [ "$manager" = pnpm ]; then test -f repo/pnpm-lock.yaml; else test -f repo/package-lock.json; fi
     mv repo "$manager"
     echo "$manager skipped postinstall"
 done
+test -f pnpm/.pnpmfile.mjs
+echo 'pnpm skipped the hook file'
 # A failed installation keeps the code, a failed clone is an error.
 cat >/tmp/tools/git <<'GIT'
 #!/bin/sh
@@ -142,7 +151,7 @@ func TestAppleDownload(t *testing.T) {
 exec /opt/clonejail/guard.sh sh -ec "$2" sh "$1"`
 	out := run("fetch", "--user", "root", "--cap-add", "CHOWN", "--cap-add", "NET_ADMIN", "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "SETPCAP",
 		imageTag(), "sh", "-ec", before, "sh", "http://192.168.64.1:"+port+"/", download)
-	for _, want := range []string{"registry accessible, Mac blocked", "documentation ranges blocked", "npm skipped postinstall", "pnpm skipped postinstall", "code kept after a failed installation"} {
+	for _, want := range []string{"registry accessible, Mac blocked", "documentation ranges blocked", "npm skipped postinstall", "pnpm skipped postinstall", "pnpm skipped the hook file", "code kept after a failed installation"} {
 		if !strings.Contains(out, want) {
 			t.Fatal(out)
 		}
@@ -158,6 +167,9 @@ exec /opt/clonejail/guard.sh sh -ec "$2" sh "$1"`
     "$manager" run postinstall
     test -f marker
 done
+test ! -e hook
+env -u pnpm_config_ignore_pnpmfile pnpm install --offline --ignore-scripts
+test -f hook
 # Denied access to a socket proves nothing about its presence.
 status=0
 node -e 'require("node:fs").lstatSync = () => { throw Object.assign(Error(), {code:"EACCES"}) }
@@ -168,6 +180,41 @@ echo verified`
 	if out := run("vm", "--network", "none", imageTag(), "sh", "-ec", control); !strings.Contains(out, "verified") {
 		t.Fatal(out)
 	}
+}
+
+// The server must read the settings of the image, and the cookie must win over the language of the browser.
+func (s session) checkEditor(t *testing.T, output string) {
+	t.Helper()
+	const settings = `cd ~/.vscode-server/data
+test -n "$(find logs -mindepth 1 -newer ~/.clonejail-token)"
+theme="$(node -p 'JSON.parse(require("node:fs").readFileSync("Machine/settings.json"))["workbench.colorTheme"]')"
+grep -qF "\"id\":\"$theme\"" ~/.vscode/cli/serve-web/*/extensions/theme-defaults/package.json`
+	s.must(t, "exec", s.name("vm"), "sh", "-ec", settings)
+
+	link := regexp.MustCompile(`http://127\.0\.0\.1:\d+/\?tkn=\w+`).FindString(output)
+	for _, test := range []struct {
+		cookie string
+		german bool
+	}{{"", true}, {"en", false}} {
+		jar, _ := cookiejar.New(nil)
+		if editor, err := url.Parse(link); err != nil || link == "" {
+			t.Fatal("no link of the editor")
+		} else if test.cookie != "" {
+			jar.SetCookies(editor, []*http.Cookie{{Name: "vscode.nls.locale", Value: test.cookie, Path: "/"}})
+		}
+		req, _ := http.NewRequestWithContext(t.Context(), "GET", link, nil)
+		req.Header.Set("Accept-Language", "de-DE,de")
+		resp, err := (&http.Client{Timeout: 10 * time.Second, Jar: jar}).Do(req)
+		if err != nil {
+			t.Fatal("editor not reachable")
+		}
+		page, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil || resp.StatusCode != 200 || strings.Contains(string(page), "/de-de/nls.messages.js") != test.german {
+			t.Fatalf("status %d, wrong language with the cookie %q: %v", resp.StatusCode, test.cookie, err)
+		}
+	}
+	t.Log("editor in English with the settings of the image")
 }
 
 // Only the browser launcher is replaced. Each step is a process of its own in a terminal with real keys.
@@ -239,6 +286,8 @@ func TestAppleSession(t *testing.T) {
 	if !strings.Contains(c.String(), "ok   no name resolution") {
 		t.Fatal("no answer of the probe")
 	}
+	c.expect(t, "Ctrl+C deletes")
+	s.checkEditor(t, c.String())
 	s.must(t, "exec", vm, "test", "-d", "/work/repo/.git")
 	offline()
 	s.must(t, "exec", "-d", vm, "node", "-e", `require("node:http").createServer((_,r)=>r.end("ready")).listen(`+s.port+`,"127.0.0.1")`)
