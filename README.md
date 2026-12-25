@@ -6,32 +6,48 @@ This is a personal tool for inspecting unfamiliar code. See the [security model]
 **Ctrl+C deletes the VM and then asks whether to delete the code too.** Only the answer `y` deletes it.
 A saved session can be opened again in a new VM. Closing the browser leaves the session running.
 
-## Run
+## Install
 
-Use an Apple silicon Mac with macOS 26 or later, [Apple container](https://github.com/apple/container) and
-[mise](https://mise.jdx.dev/). Automatic opening of the editor requires Google Chrome.
+Use an Apple silicon Mac with macOS 26 or later and [Apple container](https://github.com/apple/container). clonejail is tested
+with version 1.8.0 of Apple container, not with other versions. Automatic opening of the editor requires Google Chrome.
 
-```sh
-mise run install
-container system start
-~/.local/bin/clonejail https://github.com/octocat/Hello-World
-```
-
-Start the service only if it is stopped. clonejail leaves the service running.
-`mise run install` also installs the completions for zsh and fish into `~/.local/share`. They work in a new terminal.
-For zsh, `~/.local/share/zsh/site-functions` must be in `fpath` before `compinit`. The completions offer the names of the sessions.
-To run from the checkout without installation, use `mise run build` and `./dist/clonejail`.
-
-Each [release](https://github.com/rapaglaz/clonejail/releases) contains the built program, without the completions:
+Download the program of the latest [release](https://github.com/rapaglaz/clonejail/releases):
 
 ```sh
 mkdir -p ~/.local/bin
-gh release download --repo rapaglaz/clonejail --pattern clonejail --output ~/.local/bin/clonejail.new --clobber
+curl -fL -o ~/.local/bin/clonejail.new https://github.com/rapaglaz/clonejail/releases/latest/download/clonejail
 chmod +x ~/.local/bin/clonejail.new
 mv -f ~/.local/bin/clonejail.new ~/.local/bin/clonejail
 ```
 
 Do not download it with a browser. macOS can block it then, because it is not notarized by Apple.
+With the [GitHub CLI](https://cli.github.com) you can check that the file comes from the release:
+
+```sh
+gh release verify-asset --repo rapaglaz/clonejail ~/.local/bin/clonejail
+```
+
+Or build it from the source with [mise](https://mise.jdx.dev/):
+
+```sh
+git clone https://github.com/rapaglaz/clonejail
+cd clonejail
+mise run install
+```
+
+`mise run install` also installs the completions for zsh and fish into `~/.local/share`. They work in a new terminal.
+For zsh, `~/.local/share/zsh/site-functions` must be in `fpath` before `compinit`. The completions offer the names of the sessions.
+To run from the checkout without installation, use `mise run build` and `./dist/clonejail`.
+
+## Run
+
+```sh
+container system start
+~/.local/bin/clonejail https://github.com/octocat/Hello-World
+```
+
+Start the service only if it is stopped. clonejail leaves the service running.
+The examples below use `clonejail` without the path, so `~/.local/bin` must be in `PATH`.
 
 Before each image build, read the [VS Code Server license](https://code.visualstudio.com/license/server).
 Enter or `y` accepts it, `n` or Ctrl+C refuses it. Without a terminal the answer is always no. The build downloads the server from Microsoft. The answer is never saved.
@@ -69,7 +85,7 @@ Keep clonejail in its own terminal tab, not in the background. The process forwa
 
 The editor starts in English, with a dark theme, the settings of `image/settings.json` and the shortcuts of
 `image/keybindings.json`. The files are copies, so a change of the settings on the Mac has no effect.
-Copilot is turned off, because you should not sign in to the editor.
+Copilot is turned off, because you should not sign in to the editor. The settings and shortcuts are the personal choice of the author.
 A `.vscode/settings.json` of a repository can override these settings. A link that you open yourself in another window uses
 the language of the browser. Changes that you make in the editor exist only in the browser window. Chrome and macOS can take
 a shortcut before the editor gets it.
@@ -156,6 +172,26 @@ the local image, the tools in it and other processes of your account.
   a change of the image files it keeps its old tag, otherwise it stays without a tag. `container image list` shows the images,
   `clonejail doctor` prints the tag in use. Delete an old one with `container image delete clonejail:<tag>`.
 
+## Uninstall
+
+Delete the code of all sessions first. The command asks once and skips sessions in use or in an unknown state,
+so check that the list is empty:
+
+```sh
+clonejail purge --all
+clonejail list
+container image list
+```
+
+Only when no session is left, delete the image with the tag from the list, then the program, the completions and the state files:
+
+```sh
+container image delete clonejail:TAG
+rm -f ~/.local/bin/clonejail
+rm -f ~/.local/share/zsh/site-functions/_clonejail ~/.local/share/fish/vendor_completions.d/clonejail.fish
+rm -rf ~/.local/state/clonejail
+```
+
 ## Tests
 
 `mise run check` builds the CLI and runs static checks and tests with fake commands.
@@ -165,4 +201,5 @@ It does not build the image or open Chrome.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The license covers only clonejail. The image contains software with licenses of its own.
+clonejail is not affiliated with Microsoft or Apple.
