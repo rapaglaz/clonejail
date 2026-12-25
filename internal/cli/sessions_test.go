@@ -301,7 +301,10 @@ func TestOpen(t *testing.T) {
 	f := setup(t, "")
 	s := f.seed(t, sample, "R", "work")
 	port := freePort(t)
-	c := f.working(t, "open", s.title()[:3], "--port", port)
+	c := f.working(t, "open", s.title()[:3], "--port", port, "--browser", "firefox")
+	if got := f.opened(t); !strings.HasPrefix(got, "-na Firefox ") {
+		t.Fatal(got)
+	}
 	first := f.get("token")
 	if calls := f.get("calls"); strings.Contains(calls, "volume create") || strings.Contains(calls, "fetch.sh") || !strings.Contains(calls, "probe.js") || !strings.Contains(calls, "start.sh repo "+port) {
 		t.Fatal(calls)
@@ -319,10 +322,14 @@ func TestOpen(t *testing.T) {
 	c.end(t)
 	f.status(t, s, saved)
 
-	// The second time the port comes from the label.
+	// The second time the port comes from the label. The browser is not saved, so it is the default again.
+	f.forget("calls")
 	c = f.working(t, "reopen", s.title())
 	if !strings.Contains(f.get("calls"), "start.sh repo 4300") || f.get("token") == first {
 		t.Fatal("port or token", f.get("calls"))
+	}
+	if got := f.opened(t); !strings.HasPrefix(got, "-na Google Chrome ") {
+		t.Fatal(got)
 	}
 	c.press(t, "\x03")
 	c.expect(t, "[y/N] ")
@@ -1114,6 +1121,9 @@ func TestDoctor(t *testing.T) {
 			if test.fault == "no command" {
 				f.forget("container")
 			}
+			if err := os.MkdirAll(f.dir+"/home/Applications/Firefox Developer Edition.app", 0o700); err != nil {
+				t.Fatal(err)
+			}
 			if test.fault == "old macOS" {
 				macOS = func() (string, error) { return "15.7", nil }
 				defer func() { macOS = func() (string, error) { return "27.0", nil } }()
@@ -1121,6 +1131,9 @@ func TestDoctor(t *testing.T) {
 			status, out, msg := run("doctor")
 			if status != test.status || !strings.Contains(out, test.want) {
 				t.Fatal(status, out, msg)
+			}
+			if !regexp.MustCompile(`(?m)Browsers: .*\bfirefox-dev$`).MatchString(out) {
+				t.Error("browser not listed", out)
 			}
 			if calls := f.get("calls"); changes.MatchString(calls) || test.fault == "" && calls == "" {
 				t.Fatal(calls)

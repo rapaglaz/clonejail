@@ -9,12 +9,13 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 )
 
-const usage = `clonejail <https-url> [--port 4200]   Open a repository in a new session
-clonejail open <name> [--port N]      Open a saved session in a new VM (also: reopen)
+const usage = `clonejail <https-url> [options]       Open a repository in a new session
+clonejail open <name> [options]       Open a saved session in a new VM (also: reopen)
 clonejail list                        Show all sessions (also: ls)
 clonejail clean                       Remove leftovers, keep saved code
 clonejail purge <name> | --all        Delete one session or all of them with the code
@@ -22,7 +23,12 @@ clonejail update                      Build the image again
 clonejail doctor                      Check the setup, change nothing
 clonejail help | version
 
-Opens Google Chrome in incognito mode. Ctrl+C deletes the VM and asks about the code.
+Options, in any order:
+  --port N                            Port of the application, 4200 for a new session
+  --browser NAME                      chrome (default), chrome-beta, firefox, firefox-dev or none
+
+The browser opens the editor in a private window. With none, only the link is printed.
+Ctrl+C deletes the VM and asks about the code.
 The start of a name is enough when only one session matches.
 `
 
@@ -44,7 +50,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		args = []string{"help"}
 	}
 	command, rest := args[0], args[1:]
-	target, port := "", ""
+	target, port, chosen := "", "", browsers[0]
 	switch command {
 	case "help", "-h", "--help", "version", "--version", "list", "ls", "update", "doctor":
 	case "clean":
@@ -69,11 +75,31 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		command, target, port = "", command, "4200"
 	}
-	if takesPort := command == "" || command == "open" || command == "reopen"; takesPort && len(rest) == 2 && rest[0] == "--port" {
-		if port = rest[1]; !validPort(port) {
-			return misuse(stderr, "Invalid port", port)
+	takesOptions := command == "" || command == "open" || command == "reopen"
+	seen := map[string]bool{}
+	for ; takesOptions && len(rest) > 0 && (rest[0] == "--port" || rest[0] == "--browser"); rest = rest[2:] {
+		option := rest[0]
+		if seen[option] {
+			return misuse(stderr, "Repeated option", option)
 		}
-	} else if len(rest) > 0 {
+		seen[option] = true
+		if len(rest) == 1 {
+			return misuse(stderr, "Missing value after", option)
+		}
+		value := rest[1]
+		if option == "--port" {
+			if port = value; !validPort(port) {
+				return misuse(stderr, "Invalid port", port)
+			}
+			continue
+		}
+		i := slices.IndexFunc(browsers, func(b browser) bool { return b.name == value })
+		if i < 0 {
+			return misuse(stderr, "Invalid browser", value)
+		}
+		chosen = browsers[i]
+	}
+	if len(rest) > 0 {
 		return misuse(stderr, "Unexpected argument", rest[0])
 	}
 
@@ -97,7 +123,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	s := session{
 		state: filepath.Join(home, ".local", "state", "clonejail", "sessions"),
-		token: rand.Text(), in: stdin, out: newScreen(stdout),
+		token: rand.Text(), browser: chosen, in: stdin, out: newScreen(stdout),
 	}
 	stop, release := watchSignals()
 	defer release()

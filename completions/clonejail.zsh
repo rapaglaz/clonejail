@@ -21,7 +21,7 @@ _clonejail_sessions() {
 
 _clonejail() {
   local curcontext=$curcontext state
-  local -a line commands
+  local -a line commands options
   local -A opt_args
   commands=(
     'open:Open a saved session in a new VM'
@@ -33,15 +33,19 @@ _clonejail() {
     'help:Show the help'
     'version:Show the version'
   )
+  options=(
+    '--port[Port of the application]:port: '
+    '--browser[Browser of the editor]:browser:(chrome chrome-beta firefox firefox-dev none)'
+  )
   _arguments -C '1:command or URL:->command' '*::argument:->argument' && return
   if [[ $state == command ]]; then
     _describe -t commands 'command' commands
     return
   fi
   case $words[1] in
-    open|reopen) _arguments '1:session: _clonejail_sessions saved interrupted' '--port[Port of the application]:port: ' ;;
+    open|reopen) _arguments '1:session: _clonejail_sessions saved interrupted' $options ;;
     purge) _arguments '(--all)1:session: _clonejail_sessions saved interrupted incomplete' '(1)--all[Delete all sessions with their code]' ;;
-    https://*) _arguments '--port[Port of the application]:port: ' ;;
+    https://*) _arguments $options ;;
   esac
 }
 

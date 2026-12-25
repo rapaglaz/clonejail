@@ -56,6 +56,26 @@ func TestZshCompletion(t *testing.T) {
 	const stub = `_arguments() { return 0 }; _message() { print none }; _describe() { print -l -- ${(P)argv[-1]} }; source "$1"; shift; _clonejail_sessions "$@"`
 	offered(t, shell(t, "zsh", "-fc", stub, "zsh", file, "saved", "interrupted"), "done-aaaa", "left-bbbb")
 	offered(t, shell(t, "zsh", "-fc", stub, "zsh", file, "saved", "interrupted", "incomplete"), "done-aaaa", "left-bbbb", "half-cccc")
+
+	// The first call finds the command, the second one gets the options of this command.
+	const options = `_arguments() { [[ $1 == -C ]] && return 1; print -l -- "$@" }; words=("${@:2}"); source "$1"`
+	for _, words := range [][]string{{"https://example.com/o/x"}, {"open"}, {"reopen"}} {
+		out := shell(t, "zsh", append([]string{"-fc", options, "zsh", file}, words...)...)
+		if !strings.Contains(out, "--port[") || !strings.Contains(out, "--browser[Browser of the editor]:browser:("+browserNames()+")\n") {
+			t.Errorf("%s: %q", words, out)
+		}
+	}
+	if out := shell(t, "zsh", "-fc", options, "zsh", file, "purge"); !strings.Contains(out, "--all") || strings.Contains(out, "--browser") {
+		t.Error(out)
+	}
+}
+
+func browserNames() string {
+	var names []string
+	for _, b := range browsers {
+		names = append(names, b.name)
+	}
+	return strings.Join(names, " ")
 }
 
 func TestFishCompletion(t *testing.T) {
@@ -75,6 +95,31 @@ func TestFishCompletion(t *testing.T) {
 	}
 	for line, want := range map[string]bool{"clonejail open done-aaaa --": true, "clonejail https://example.com/o/x --": true, "clonejail purge done-aaaa --": false} {
 		if out := complete(line); strings.Contains(out, "--port") != want {
+			t.Errorf("%s: %q", line, out)
+		}
+	}
+	for _, start := range []string{"clonejail https://example.com/o/x", "clonejail open done-aaaa", "clonejail reopen done-aaaa"} {
+		for _, test := range []struct{ typed, want string }{
+			{" --", "--browser --port"},
+			{" --port 3000 --", "--browser"},
+			{" --browser firefox --", "--port"},
+			{" --browser firefox --port 3000 --", ""},
+			{" --browser ", browserNames()},
+			{" --port 3000 --browser ", browserNames()},
+			{" --port ", ""},
+		} {
+			var got []string
+			for _, line := range strings.Split(strings.TrimSpace(complete(start+test.typed)), "\n") {
+				word, _, _ := strings.Cut(line, "\t")
+				got = append(got, word)
+			}
+			if strings.Join(got, " ") != test.want {
+				t.Errorf("%s%s: got %q, want %q", start, test.typed, got, test.want)
+			}
+		}
+	}
+	for _, line := range []string{"clonejail purge done-aaaa --", "clonejail open --", "clonejail list --"} {
+		if out := complete(line); strings.Contains(out, "--browser") {
 			t.Errorf("%s: %q", line, out)
 		}
 	}

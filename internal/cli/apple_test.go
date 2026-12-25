@@ -287,7 +287,7 @@ grep -qF "\"id\":\"$theme\"" ~/.vscode/cli/serve-web/*/extensions/theme-defaults
 func TestAppleSession(t *testing.T) {
 	if step := os.Getenv("CJ_APPLE_STEP"); step != "" {
 		s := session{owner: os.Getenv("CJ_APPLE_OWNER"), url: "https://github.com/octocat/Hello-World", port: os.Getenv("CJ_APPLE_PORT"),
-			state: os.Getenv("CJ_APPLE_STATE"), token: rand.Text(), in: os.Stdin, out: newScreen(os.Stdout)}
+			state: os.Getenv("CJ_APPLE_STATE"), token: rand.Text(), browser: browsers[0], in: os.Stdin, out: newScreen(os.Stdout)}
 		stop, _ := watchSignals()
 		err := map[string]func() error{
 			"start": func() error { return s.start(stop) },

@@ -16,4 +16,4 @@ For example, code of a repository runs in a VM with a network, reaches the Mac o
 without the answer `y`.
 
 The [known limits](README.md#known-limits) are not vulnerabilities of clonejail. Report a problem of macOS, Apple container,
-VS Code or Chrome to its vendor.
+VS Code or the browser to its vendor.
