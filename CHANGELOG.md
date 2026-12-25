@@ -1,3 +1,9 @@
+## [0.2.0](https://github.com/rapaglaz/clonejail/compare/v0.1.0...v0.2.0) (2026-12-25)
+
+### Features
+
+* choose the browser of the editor ([#10](https://github.com/rapaglaz/clonejail/issues/10)) ([6ae5421](https://github.com/rapaglaz/clonejail/commit/6ae5421861ba76e6788fae743626c7a2e07f038a))
+
 ## [0.1.0](https://github.com/rapaglaz/clonejail/releases/tag/v0.1.0) (2026-12-25)
 
 ### Features
