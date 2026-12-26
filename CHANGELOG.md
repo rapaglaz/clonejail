@@ -1,3 +1,16 @@
+## [0.3.0](https://github.com/rapaglaz/clonejail/compare/v0.2.0...v0.3.0) (2026-12-26)
+
+### Features
+
+* accept the options before the URL and the name ([#14](https://github.com/rapaglaz/clonejail/issues/14)) ([947ac1f](https://github.com/rapaglaz/clonejail/commit/947ac1f114cd0b6eae78274689efc3efd8940f76))
+* group the help and add examples ([#15](https://github.com/rapaglaz/clonejail/issues/15)) ([0739454](https://github.com/rapaglaz/clonejail/commit/0739454efd6a30008a31909d90fd3d79fa36996e))
+* show the help in colour ([#13](https://github.com/rapaglaz/clonejail/issues/13)) ([90c24c4](https://github.com/rapaglaz/clonejail/commit/90c24c4928e8b912717049c09f5bb01c76d7134f))
+* show the result of doctor in columns ([#16](https://github.com/rapaglaz/clonejail/issues/16)) ([e877343](https://github.com/rapaglaz/clonejail/commit/e87734328efed83b732a6387a904ca1d4608c625))
+
+### Bug Fixes
+
+* offer no options after a surplus argument ([#17](https://github.com/rapaglaz/clonejail/issues/17)) ([95a85d3](https://github.com/rapaglaz/clonejail/commit/95a85d3acce4b709e168e339b0211628c51ac2f7))
+
 ## [0.2.0](https://github.com/rapaglaz/clonejail/compare/v0.1.0...v0.2.0) (2026-12-25)
 
 ### Features
