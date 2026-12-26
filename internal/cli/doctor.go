@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
@@ -14,88 +15,139 @@ import (
 // Tests replace it, because CI can run on an older macOS.
 var macOS = func() (string, error) { return syscall.Sysctl("kern.osproductversion") }
 
+// report prints a sign, a name and a value in columns. Hints follow in lines of their own, so a command can be copied.
+type report struct {
+	out     *screen
+	width   int
+	healthy bool
+}
+
+func (r *report) row(color, sign, name, value string, hints []string) {
+	text := fmt.Sprintf("  %s %-*s  %s", r.out.paint(color, sign), r.width, name, value)
+	for _, hint := range hints {
+		text += "\n      " + hint
+	}
+	fmt.Fprintln(r.out, text)
+}
+
+func (r *report) good(name, value string)                 { r.row(green, "✓", name, value, nil) }
+func (r *report) odd(name, value string, hints ...string) { r.row(yellow, "!", name, value, hints) }
+func (r *report) bad(name, value string, hints ...string) {
+	r.healthy = false
+	r.row(red, "✗", name, value, hints)
+}
+
 // doctor only reads. It returns false when something is missing to run a session.
 func (s session) doctor(ctx context.Context, home string) bool {
-	healthy := true
-	bad := func(format string, args ...any) {
-		healthy = false
-		s.out.fail(format, args...)
+	r := &report{out: s.out, width: len("Apple container"), healthy: true}
+	fmt.Fprintln(s.out, s.out.paint(bold, "Setup"))
+	s.examine(ctx, home, r)
+	if r.healthy {
+		fmt.Fprintln(s.out, "\n"+s.out.paint(green, "clonejail is ready."))
+	} else {
+		fmt.Fprintln(s.out, "\n"+s.out.paint(red, "clonejail is not ready. Fix the lines with ✗ first."))
 	}
+	return r.healthy
+}
+
+func (s session) examine(ctx context.Context, home string, r *report) {
+	command := func(text string) string { return s.out.paint(cyan, text) }
 
 	version, err := macOS()
 	major, _ := strconv.Atoi(strings.Split(version, ".")[0])
 	if err != nil || major < 26 || runtime.GOARCH != "arm64" {
-		bad("macOS 26 or later on Apple silicon is required, found macOS %q on %s", version, runtime.GOARCH)
+		r.bad("macOS", fmt.Sprintf("%q on %s", version, runtime.GOARCH), "macOS 26 or later on Apple silicon is required.")
 	} else {
-		s.out.done("macOS %s on Apple silicon", version)
+		r.good("macOS", version+" on Apple silicon")
 	}
 
+	state := s.state
+	if rest, ok := strings.CutPrefix(state, home+"/"); ok {
+		state = "~/" + rest
+	}
 	if info, err := os.Stat(s.state); errors.Is(err, os.ErrNotExist) {
-		s.out.done("State directory: created with the first session")
+		r.good("State directory", "created with the first session")
 	} else if err != nil || !info.IsDir() || syscall.Access(s.state, 7) != nil {
-		bad("State directory is not usable: %s", s.state)
+		r.bad("State directory", "not usable: "+state)
 	} else {
-		s.out.done("State directory %s", s.state)
+		r.good("State directory", state)
 	}
 
 	var installed []string
-	for _, b := range browsers {
+	for i, b := range browsers {
 		if b.installed(home) {
-			installed = append(installed, b.name)
+			name := b.name
+			if i == 0 {
+				name += " (default)"
+			}
+			installed = append(installed, name)
 		}
 	}
-	if len(installed) > 0 {
-		s.out.done("Browsers: %s", strings.Join(installed, ", "))
-	}
-	if !browsers[0].installed(home) {
-		s.out.warn("%s not found. Choose another browser with --browser, or open the printed link in a private window.", browsers[0].app)
+	if browsers[0].installed(home) {
+		r.good("Browsers", strings.Join(installed, ", "))
+	} else {
+		if len(installed) == 0 {
+			installed = []string{"none found"}
+		}
+		r.odd("Browsers", strings.Join(installed, ", "),
+			"The default, "+browsers[0].app+", is not installed. Choose another one with "+command("--browser NAME"),
+			"or open the printed link in a private window.")
 	}
 
+	const skipped = "Image and sessions were not checked."
 	if _, err := exec.LookPath("container"); err != nil {
-		bad("Apple container is not installed: https://github.com/apple/container\n  Image and sessions were not checked.")
-		return false
+		r.bad("Apple container", "not installed", "Get it from: https://github.com/apple/container", skipped)
+		return
 	}
 	if s.available(ctx) != nil {
-		bad("The service of Apple container does not run. Start it with: container system start\n  Image and sessions were not checked.")
-		return false
+		r.bad("Apple container", "not running", "Start it with: "+command("container system start"), skipped)
+		return
 	}
-	s.out.done("Apple container runs")
+	r.good("Apple container", "running")
 	if found, err := s.hasImage(ctx); err != nil {
-		bad("Cannot check the image: %v", err)
+		r.bad("Image", fmt.Sprintf("Cannot check the image: %v", err))
 	} else if found {
-		s.out.done("Image %s", imageTag())
+		r.good("Image", imageTag())
 	} else {
-		bad("Image %s is missing. Build it with: clonejail update", imageTag())
+		r.bad("Image", imageTag()+" is missing", "Build it with: "+command("clonejail update"))
 	}
 
 	entries, err := s.entries(ctx)
 	if err != nil {
-		bad("Cannot read the sessions: %v", err)
-		return false
+		r.bad("Sessions", fmt.Sprintf("Cannot read the sessions: %v", err))
+		return
+	}
+	if len(entries) == 0 {
+		return
+	}
+	fmt.Fprintln(s.out, "\n"+s.out.paint(bold, "Sessions"))
+	for _, e := range entries {
+		r.width = max(r.width, len(e.name))
 	}
 	for _, e := range entries {
 		switch e.status {
 		case active, saved:
-			s.out.done("Session %s: %s", e.name, e.status)
+			r.good(e.name, e.status)
 		case interrupted, incomplete:
-			s.out.warn("Session %s: %s. Remove the leftovers with: clonejail clean", e.name, e.status)
+			r.odd(e.name, e.status, "Remove the leftovers with: "+command("clonejail clean"))
 		default:
-			s.out.warn("Session %s: unknown, %s.%s", e.name, e.problem, e.advice())
+			r.odd(e.name, "unknown, "+e.problem, e.advice(command)...)
 		}
 	}
-	return healthy
 }
 
-func (e entry) advice() string {
+func (e entry) advice(command func(string) string) []string {
 	if e.owner == "" {
-		return " Inspect it with: container inspect, container volume inspect"
+		return []string{"Inspect it with: " + command("container inspect") + ", " + command("container volume inspect")}
 	}
-	text := "\n  clonejail does not touch it. To delete it with its code, check ownership first, then run in this order:"
+	lines := []string{"clonejail does not touch it. To delete it with its code, check ownership first, then run in this order:"}
 	if len(e.roles) > 0 {
-		text += "\n  " + strings.ReplaceAll(e.manual(e.roles...), "\n", "\n  ")
+		for _, line := range strings.Split(e.manual(e.roles...), "\n") {
+			lines = append(lines, command(line))
+		}
 	}
 	if _, err := os.Lstat(e.file()); err == nil {
-		text += "\n  rm " + e.file()
+		lines = append(lines, command("rm "+e.file()))
 	}
-	return text
+	return lines
 }
