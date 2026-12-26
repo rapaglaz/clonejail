@@ -462,7 +462,7 @@ func (s session) removeAll(stop stops, selected []entry, code bool, question str
 			failed = errors.Join(failed, fmt.Errorf("%s: %w", e.name, err))
 			continue
 		}
-		s.out.done("Removed %s", e.name)
+		s.out.result("Removed %s", e.name)
 	}
 	return failed
 }

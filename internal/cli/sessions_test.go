@@ -1118,6 +1118,50 @@ func TestVMStops(t *testing.T) {
 	f.status(t, s, saved)
 }
 
+// The messages for the user must differ from the log of the VM, and without colours the text stays the same.
+func TestMessages(t *testing.T) {
+	for _, test := range []struct{ name, noColor, answer, last string }{
+		{"code saved", "", "\n", "{green}✓ Code saved. Open it again with: {cyan}clonejail open NAME{reset}{reset}\n"},
+		{"code deleted", "", "y\n", "{green}✓ Code deleted{reset}\n"},
+		{"NO_COLOR", "1", "\n", "{green}✓ Code saved. Open it again with: {cyan}clonejail open NAME{reset}{reset}\n"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := setup(t, "")
+			t.Setenv("NO_COLOR", test.noColor)
+			port := freePort(t)
+			c := f.working(t, sample, "--port", port)
+			s := f.current(sample)
+			c.press(t, "\x03")
+			c.expect(t, "[y/N] ")
+			c.press(t, test.answer)
+			if status := c.end(t); status != 0 {
+				t.Fatal(status, c)
+			}
+			text := strings.ReplaceAll(c.String(), "\r\n", "\n")
+			web := regexp.MustCompile(`http://127\.0\.0\.1:[0-9]+/\?tkn=`).FindString(text) + f.get("token")
+			colours := []string{"{bold}", bold, "{cyan}", cyan, "{green}", green, "{reset}", reset}
+			if test.noColor != "" {
+				for i := 1; i < len(colours); i += 2 {
+					colours[i] = ""
+				}
+			}
+			words := strings.NewReplacer(append(colours, "NAME", s.title(), "VM_ID", s.name("vm"), "WEB", web, "PORT", port)...)
+			for _, want := range []string{
+				"{bold}Session NAME, VM VM_ID{reset}\n",
+				"\n\n{bold}{cyan}Editor WEB{reset}\n{bold}{cyan}App http://127.0.0.1:PORT/{reset}\n" +
+					"{bold}Ctrl+C deletes the VM and asks about the code. Save open files first.{reset}\n\n",
+				// The terminal writes ^C without the end of the line.
+				"\n{green}✓ VM deleted{reset}\n{bold}Delete the code too? [y/N] {reset}",
+				test.last,
+			} {
+				if want = words.Replace(want); !strings.Contains(text, want) {
+					t.Errorf("no %q in %q", want, text)
+				}
+			}
+		})
+	}
+}
+
 func TestLogOfSession(t *testing.T) {
 	f := setup(t, "logs")
 	t.Setenv("CJ_LOG", "Delete the code too? [y/N]")

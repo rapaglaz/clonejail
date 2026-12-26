@@ -94,7 +94,9 @@ func (s session) serve(ctx context.Context) error {
 	if app != "http://127.0.0.1:"+s.port+"/" {
 		s.out.warn("Port %s is in use on the Mac, so the application gets another address there. In the VM it still uses %s.", s.port, s.port)
 	}
-	fmt.Fprintf(s.out, "Editor %s\nApp %s\nCtrl+C deletes the VM and asks about the code. Save open files first.\n", link, app)
+	// One write, so that the log of the VM cannot come between the lines.
+	fmt.Fprintf(s.out, "\n%s\n%s\n%s\n\n", s.out.paint(bold+cyan, "Editor "+link), s.out.paint(bold+cyan, "App "+app),
+		s.out.paint(bold, "Ctrl+C deletes the VM and asks about the code. Save open files first."))
 	if s.browser.name == "" {
 		b, system, ok := systemBrowser(ctx)
 		if ctx.Err() != nil {

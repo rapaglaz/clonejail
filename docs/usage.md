@@ -142,7 +142,9 @@ its file is `unknown`.
 ## Output in the terminal
 
 Lines of the VM start with `vm │` in the terminal. Text without this prefix comes from clonejail or from Apple container.
-Very long lines are cut. `NO_COLOR` turns the colours off. Output of programs that you start in the editor stays in the editor.
+Very long lines are cut. A line of the VM is red when it mentions an error, and yellow when it mentions a warning or dependencies
+that were not installed. clonejail highlights its links, questions and results. `NO_COLOR` turns the colours off.
+Output of programs that you start in the editor stays in the editor.
 
 ## Shell completions
 

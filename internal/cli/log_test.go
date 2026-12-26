@@ -53,13 +53,18 @@ func TestScreen(t *testing.T) {
 	var out strings.Builder
 	o := &screen{w: &out, tty: true, color: true}
 	log := vmLog{out: o}
-	log.Write([]byte("npm error x\nnpm warn y\nplain\n"))
+	log.Write([]byte("npm error x\nnpm warn y\nplain\nCLONEJAIL_SKIPPED no package.json\nCLONEJAIL_SKIPPED the installation failed\n"))
 	o.done("ready")
+	o.result("Code %s", "deleted")
 	// Without wrapping, the rest of a long line cannot start in the first column without the prefix.
 	want := "\x1b[?7l" + red + "vm │ npm error x" + reset + "\x1b[?7h\n" +
 		"\x1b[?7l" + yellow + "vm │ npm warn y" + reset + "\x1b[?7h\n" +
 		"\x1b[?7lvm │ plain\x1b[?7h\n" +
-		green + "✓" + reset + " ready\n"
+		// Without its dependencies the code is not complete, and the line is easy to miss.
+		"\x1b[?7l" + yellow + "vm │ CLONEJAIL_SKIPPED no package.json" + reset + "\x1b[?7h\n" +
+		"\x1b[?7l" + red + "vm │ CLONEJAIL_SKIPPED the installation failed" + reset + "\x1b[?7h\n" +
+		green + "✓" + reset + " ready\n" +
+		green + "✓ Code deleted" + reset + "\n"
 	if out.String() != want {
 		t.Fatalf("wrapped or wrong colours: %q", out.String())
 	}
