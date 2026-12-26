@@ -97,9 +97,9 @@ func (s session) serve(ctx context.Context) error {
 			return nil // the session ends, so no browser was chosen
 		}
 		if !ok && system != "" {
-			s.out.warn("%s is not supported, so the editor opens in %s. Choose another one with --browser or %s.", system, b.app, browserVariable)
+			s.out.warn("%s is not supported, so clonejail uses %s. Choose another one with --browser or %s.", system, b.app, browserVariable)
 		} else if !ok {
-			s.out.warn("The default browser of macOS is unknown, so the editor opens in %s.", b.app)
+			s.out.warn("The default browser of macOS is unknown, so clonejail uses %s.", b.app)
 		}
 		s.browser = b
 	}
