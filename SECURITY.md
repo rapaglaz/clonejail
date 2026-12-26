@@ -11,9 +11,9 @@ Only the latest release gets fixes. This is a personal project, so there is no g
 
 ## What is a vulnerability
 
-A case where one of the [tested guarantees](docs/guarantees.md) or the [security model](README.md#security-model) does not hold.
+A case where one of the [tested guarantees](docs/guarantees.md) or the [security model](docs/security.md#security-model) does not hold.
 For example, code of a repository runs in a VM with a network, reaches the Mac or its files, or clonejail deletes saved code
 without the answer `y`.
 
-The [known limits](README.md#known-limits) are not vulnerabilities of clonejail. Report a problem of macOS, Apple container,
+The [known limits](docs/security.md#known-limits) are not vulnerabilities of clonejail. Report a problem of macOS, Apple container,
 VS Code or the browser to its vendor.

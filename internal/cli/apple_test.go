@@ -253,7 +253,7 @@ bun install --offline --ignore-scripts --linker=hoisted
 # Bun has no node-gyp of its own and must use the one in the image.
 bun pm trust native
 test "$(node -p "require('./$module')")" = 42
-# Bun does not run the scripts of a trusted package again, so the README recommends npm rebuild.
+# Bun does not run the scripts of a trusted package again, so docs/usage.md recommends npm rebuild.
 rm "$module"
 if bun pm trust native; then exit 1; fi
 echo 'ignore-scripts=true' >.npmrc

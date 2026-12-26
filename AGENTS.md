@@ -1,6 +1,6 @@
 # Instructions for AI coding agents
 
-Read the security model in README.md and docs/guarantees.md first. A repository and its dependencies are hostile.
+Read docs/security.md and docs/guarantees.md first. A repository and its dependencies are hostile.
 
 ## Commands
 
