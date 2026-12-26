@@ -75,7 +75,7 @@ func (s session) ask(ctx context.Context, question string) (string, bool) {
 		queue := int32(1) // FREAD
 		_, _, _ = syscall.Syscall(syscall.SYS_IOCTL, file.Fd(), syscall.TIOCFLUSH, uintptr(unsafe.Pointer(&queue)))
 	}
-	if _, err := fmt.Fprint(s.out, question); err != nil {
+	if _, err := fmt.Fprint(s.out, s.out.paint(bold, question)); err != nil {
 		return "", false
 	}
 	answer := make(chan string, 1)
@@ -227,7 +227,7 @@ func (s session) update(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("the image was not updated: %w", err)
 	}
-	s.out.done("Image updated. Saved sessions use it from the next open.")
+	s.out.result("Image updated. Saved sessions use it from the next open.")
 	return nil
 }
 
@@ -286,7 +286,7 @@ func (s session) start(stop stops) error {
 		return err
 	}
 	defer f.Close()
-	fmt.Fprintf(s.out, "Session %s, VM %s\n", s.title(), s.name("vm"))
+	fmt.Fprintln(s.out, s.out.paint(bold, fmt.Sprintf("Session %s, VM %s", s.title(), s.name("vm"))))
 	if err := s.download(stop.first); err != nil {
 		if stop.first.Err() != nil {
 			err = context.Cause(stop.first)
@@ -309,20 +309,25 @@ func (s session) edit(stop stops) error {
 	if err != nil && stop.first.Err() != nil {
 		err = context.Cause(stop.first)
 	}
-	if failed := s.removeVMs(); failed != nil {
+	failed := s.removeVMs()
+	if stop.byCtrlC() && s.interactive() {
+		// The terminal writes ^C without the end of the line, also for a second one during the removal.
+		fmt.Fprintln(s.out)
+	}
+	if failed != nil {
 		return errors.Join(err, failed)
 	}
-	s.out.done("VM deleted")
+	s.out.result("VM deleted")
 	if stop.byCtrlC() && stop.second.Err() == nil && s.interactive() {
 		if answer, _ := s.ask(stop.second, "Delete the code too? [y/N] "); answer == "y" {
 			if failed := s.deleteAll(); failed != nil {
 				return errors.Join(err, failed)
 			}
-			s.out.done("Code deleted")
+			s.out.result("Code deleted")
 			return err
 		}
 	}
-	s.out.done("Code saved. Open it again with: clonejail open %s", s.title())
+	s.out.result("Code saved. Open it again with: %s", s.out.paint(cyan, "clonejail open "+s.title()))
 	return err
 }
 

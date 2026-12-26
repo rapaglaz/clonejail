@@ -23,7 +23,8 @@ const (
 var (
 	controls = regexp.MustCompile(`[^\t\n\p{L}\p{M}\p{N}\p{P}\p{S} ]`)
 	failures = regexp.MustCompile(`(?i)\b(error|fatal|panic|fail|failed|failure)\b`)
-	warnings = regexp.MustCompile(`(?i)\b(warn|warning)\b`)
+	// fetch.sh writes CLONEJAIL_SKIPPED when the dependencies are missing.
+	warnings = regexp.MustCompile(`(?i)\b(warn|warning|CLONEJAIL_SKIPPED)\b`)
 )
 
 func printable(text string) string {
@@ -82,6 +83,11 @@ func (o *screen) say(color, sign, format string, args ...any) {
 func (o *screen) done(format string, args ...any) { o.say(green, "✓", format, args...) }
 func (o *screen) warn(format string, args ...any) { o.say(yellow, "!", format, args...) }
 func (o *screen) fail(format string, args ...any) { o.say(red, "✗", format, args...) }
+
+// result colours the whole line, so that the end of a session or of a removal stands out from the log of the VM.
+func (o *screen) result(format string, args ...any) {
+	fmt.Fprintln(o, o.paint(green, "✓ "+fmt.Sprintf(format, args...)))
+}
 
 // vmLog marks every line of a VM. Without the prefix code in the VM could imitate a question or a link of clonejail.
 type vmLog struct {
