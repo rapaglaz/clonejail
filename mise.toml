@@ -29,14 +29,13 @@ install -m 644 completions/clonejail.fish "$data/fish/vendor_completions.d/clone
 [tasks.check]
 description = "Lint and tests, starts no VM"
 depends = ["build"]
-# Without -count=1, Go can reuse an old result after a change of the completions, because only the shells read these files.
 run = [
   "test -z \"$(gofmt -l .)\"",
   "go vet ./...",
   "go vet -tags apple ./...",
   "shellcheck -S style image/*.sh scripts/*.sh",
   "shfmt -i 4 -d image/*.sh scripts/*.sh",
-  "GORACE=atexit_sleep_ms=0 go test -race -count=1 ./...",
+  "bash scripts/test.sh",
 ]
 
 [tasks.fmt]

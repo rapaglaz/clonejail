@@ -17,6 +17,8 @@ concurrency:
 jobs:
   # On macOS, because the program runs only there
   check:
+    # The rules of main require a check with this name
+    name: Build and test
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
