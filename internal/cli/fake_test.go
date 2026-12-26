@@ -330,7 +330,7 @@ func (f fixture) wait(t *testing.T, file string) string {
 
 func TestArguments(t *testing.T) {
 	f := setup(t, "off")
-	for _, args := range [][]string{{"http://example.com/x"}, {"https://user:pass@example.com/x"}, {"https://example.com/x?token=abc"}, {"https://example.com/x#abc"}, {sample, "--port"}, {sample, "--port", "65536"}, {sample, "--port", "0"}, {sample, "--port", "1023"}, {sample, "--port", "x"}, {sample, "--ssh"}, {sample, "--browser"}, {sample, "--browser", "safari"}, {sample, "--browser", "none", "--browser", "none"}, {sample, "--port", "3000", "--port", "3000"}} {
+	for _, args := range [][]string{{"http://example.com/x"}, {"https://user:pass@example.com/x"}, {"https://example.com/x?token=abc"}, {"https://example.com/x#abc"}, {"https://github.com/o x/y/pull/42"}, {"https://github.com/o/y?x/pull/42"}, {sample, "--port"}, {sample, "--port", "65536"}, {sample, "--port", "0"}, {sample, "--port", "1023"}, {sample, "--port", "x"}, {sample, "--ssh"}, {sample, "--browser"}, {sample, "--browser", "safari"}, {sample, "--browser", "none", "--browser", "none"}, {sample, "--port", "3000", "--port", "3000"}} {
 		if status, _, _ := run(args...); status != 2 {
 			t.Errorf("accepted %q", args)
 		}
@@ -359,7 +359,8 @@ func TestPullRequest(t *testing.T) {
 
 	// Another revision than the one in the link would be misleading, so such a link is refused.
 	f = setup(t, "off")
-	for _, link := range []string{"/pull/42/commits/7044a8a", "/pull/42/files/7044a8a", "/pull/42/changes/a..b", "/pull/042", "/pull/0", "/pull/x", "/pull/42/x"} {
+	for _, link := range []string{"/pull/42/commits/7044a8a", "/pull/42/files/7044a8a", "/pull/42/changes/a..b", "/pull/042", "/pull/0", "/pull/x", "/pull/42/x",
+		"/pull/42#issuecomment-1", "/pull/42/files#diff-1", "/pull/42/files?w=1"} {
 		if status, _, msg := run(repo + link); status != 2 || !strings.Contains(msg, "pull request") {
 			t.Errorf("%s: status %d, %s", link, status, msg)
 		}

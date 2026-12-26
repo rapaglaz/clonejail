@@ -46,9 +46,9 @@ var (
 	validURL  = regexp.MustCompile(`^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~-]+)+/?$`)
 	validName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
-	// The tabs of a pull request show the same code. A link to one commit or a range does not match, because the session
-	// would show another revision.
-	pullLink    = regexp.MustCompile(`^https://github\.com/[^/]+/[^/]+/pull(/|$)`)
+	// Every address below a pull request. It is only used to refuse those that pullRequest does not match.
+	pullLink = regexp.MustCompile(`^https://github\.com/[^/]+/[^/]+/pull(/|$)`)
+	// A whole pull request. Its tabs show the same code, but for one commit or a range the session would show another revision.
 	pullRequest = regexp.MustCompile(`^(https://github\.com/[^/]+/[^/]+)/pull/([1-9][0-9]{0,9})(/(files|changes|commits|checks))?/?$`)
 
 	// In the help, a line without a full stop is a heading, and two spaces end a command or an option.
@@ -135,13 +135,16 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return misuse(stderr, "Invalid name", target)
 		}
 	default:
+		repo, number := source(command)
+		// Before validURL, because a link to a comment has a fragment and needs the same hint.
+		if number == "" && pullLink.MatchString(command) {
+			return misuse(stderr, "Use the link of the whole pull request, like https://github.com/owner/project/pull/42, and not", command)
+		}
 		if !validURL.MatchString(command) {
 			return misuse(stderr, "Unknown command or option", command)
 		}
-		if repo, number := source(command); number != "" {
+		if number != "" {
 			command = repo + "/pull/" + number
-		} else if pullLink.MatchString(command) {
-			return misuse(stderr, "Use the link of the whole pull request, like https://github.com/owner/project/pull/42, and not", command)
 		}
 		command, target = "", command
 		if port == "" {

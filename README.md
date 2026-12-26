@@ -63,7 +63,7 @@ clonejail https://github.com/owner/project/pull/42
 ```
 
 The session has the code of the pull request on the branch `pr-42`, and the dependencies are installed from its lockfile. The link
-of the tabs `files`, `changes`, `commits` and `checks` works too, but a link to one commit is refused. The code is the state at the
+of the tabs `files`, `changes`, `commits` and `checks` works too, but a link to one commit or to a comment is refused. The code is the state at the
 time of the download. In the terminal of the editor, show the changes of a pull request to the default branch with:
 
 ```sh
@@ -138,9 +138,9 @@ A saved session contains everything in `/work`: the code, your changes and `node
 and extensions of the editor and the history of the terminal are not saved. `open` downloads nothing, gives the saved
 volume only to a VM without a network and repeats the isolation check.
 
-Enter, a second Ctrl+C, a closed window, SIGTERM and input without a terminal keep the code. A failed clone, an interrupted
-download and one that takes longer than 20 minutes are deleted without a question. If the removal of the VM
-cannot be confirmed, there is no question and the code stays.
+Enter, a second Ctrl+C, a closed window, SIGTERM and input without a terminal keep the code. A failed clone, a pull request
+that cannot be fetched, an interrupted download and one that takes longer than 20 minutes are deleted without a question.
+If the removal of the VM cannot be confirmed, there is no question and the code stays.
 
 | State | Meaning | `open` | `clean` | `purge` |
 | --- | --- | --- | --- | --- |

@@ -160,11 +160,15 @@ echo 'code kept after a failed installation'
 cat >/tmp/tools/git <<'GIT'
 #!/bin/sh
 set -eu
-for argument; do test "$argument" != fetch; done
+for argument; do test "$argument" != "$step"; done
 mkdir repo
 GIT
-if /opt/clonejail/fetch.sh https://example.com/o/fixture 1; then exit 1; fi
-test -d repo
+for step in fetch switch; do
+    export step
+    if /opt/clonejail/fetch.sh https://example.com/o/fixture 1; then exit 1; fi
+    test -d repo
+    rm -rf repo
+done
 echo 'missing pull request refused'
 `
 

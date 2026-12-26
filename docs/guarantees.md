@@ -8,7 +8,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 | Failure or risk | Expected result | Test |
 | --- | --- | --- |
 | Unsupported option, engine, URL with credentials, invalid port or browser, an option without a value or given twice | Refuse before calling the engine | `TestWrongArguments`, `TestArguments` |
-| A link to one commit or a range of a pull request | Refuse before calling the engine, because the session would show another revision | `TestPullRequest` |
+| A link to one commit, a range or a comment of a pull request, or with a query | Refuse before calling the engine and name the supported link. The session could show another revision | `TestPullRequest` |
 | A session of a pull request | The label keeps the link without the tab. The download gets the repository and the number | `TestPullRequest`, `TestTitle` |
 | Service unavailable | Give the start command and leave the service alone | `TestArguments` |
 | License refused, Ctrl+C, end of input or no terminal | No image build, volume creation or download | `TestLicenseRefused`, `TestUpdate` |
@@ -66,7 +66,7 @@ Each manager must create its lockfile without creating the postinstall marker. p
 Bun must install a local dependency with only one of `packageManager`, `bun.lock` or `bun.lockb`. It must leave the
 existing lockfile unchanged, ignore the setting in `.env` that skips installation and never run the scanner from `bunfig.toml`.
 It must create a flat `node_modules` in a workspace whose `bunfig.toml` asks for the isolated linker.
-A damaged lockfile, including `bun.lockb`, must keep the code. A failed clone must be an error, and so must a pull request that cannot be fetched after the clone.
+A damaged lockfile, including `bun.lockb`, must keep the code. A failed clone must be an error, and so must a pull request that cannot be fetched or checked out after the clone.
 
 In a separate offline VM, running each postinstall script explicitly must create its marker. Without the protection,
 pnpm must run its hook and Bun must run the scanner even with `--ignore-scripts`. A test with `bun test` must read
