@@ -1,6 +1,13 @@
 #!/bin/sh
-# Usage: fetch.sh <url> [number of a GitHub pull request]. The destination is fixed and the volume is new.
+# Usage: fetch.sh [--no-install] <url> [number of a GitHub pull request].
+# The destination is fixed and the volume is new.
 set -eu
+
+install=yes
+if [ "$1" = --no-install ]; then
+    install=no
+    shift
+fi
 
 cd /work
 safe_git() {
@@ -14,6 +21,11 @@ cd repo
 if [ -n "${2:-}" ]; then
     safe_git fetch --no-recurse-submodules -- origin "refs/pull/$2/head:refs/heads/pr-$2"
     safe_git switch --no-recurse-submodules "pr-$2"
+fi
+
+if [ "$install" = no ]; then
+    echo "CLONEJAIL_SKIPPED --no-install, only the code was downloaded"
+    exit 0
 fi
 
 # The code can be inspected without its dependencies, so only a failed clone ends with an error

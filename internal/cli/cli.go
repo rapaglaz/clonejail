@@ -33,9 +33,11 @@ Setup
 Options for <https-url> and open
   --port N                  Port of the application (new session: 4200)
   --browser NAME            chrome (default), chrome-beta, firefox, firefox-dev, none
+  --no-install              Skip the dependencies, only for <https-url>
 
 Examples
   clonejail https://github.com/owner/project --browser firefox
+  clonejail https://github.com/owner/project/pull/42 --no-install
   clonejail open my-project --port 3000
 
 Ctrl+C deletes the VM and asks about the code.
@@ -85,7 +87,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	first, seen := "", map[string]bool{}
 	for i := 0; i < len(args); i++ {
 		option := args[i]
-		if option != "--port" && option != "--browser" {
+		if option != "--port" && option != "--browser" && option != "--no-install" {
 			words = append(words, option)
 			continue
 		}
@@ -95,6 +97,9 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		seen[option] = true
 		if first == "" {
 			first = option
+		}
+		if option == "--no-install" {
+			continue
 		}
 		if i++; i == len(args) {
 			return misuse(stderr, "Missing value after", option)
@@ -154,6 +159,9 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if first != "" && command != "" && command != "open" && command != "reopen" {
 		return misuse(stderr, "Unexpected argument", first)
 	}
+	if seen["--no-install"] && command != "" {
+		return misuse(stderr, "Unexpected argument", "--no-install")
+	}
 	if len(rest) > 0 {
 		return misuse(stderr, "Unexpected argument", rest[0])
 	}
@@ -199,7 +207,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return 1
 		}
 	default:
-		s.owner, s.url, s.port = strings.ToLower(rand.Text()), target, port
+		s.owner, s.url, s.port, s.noInstall = strings.ToLower(rand.Text()), target, port, seen["--no-install"]
 		err = s.start(stop)
 	}
 	if err != nil {

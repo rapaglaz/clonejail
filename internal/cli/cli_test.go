@@ -36,6 +36,7 @@ func TestHelpColors(t *testing.T) {
 		"  " + cyan + "clonejail" + reset + " " + cyan + "open" + reset + " " + bold + "<name>" + reset + "     Open a saved session in a new VM",
 		"  " + cyan + "purge" + reset + " " + bold + "<name>" + reset + " | " + cyan + "--all" + reset + "      Delete one session or all of them with the code",
 		"  " + cyan + "--port" + reset + " " + bold + "N" + reset + "                  Port of the application (new session: 4200)",
+		"  " + cyan + "--no-install" + reset + "              Skip the dependencies, only for <https-url>",
 		"  clonejail open my-project --port 3000",
 		"Ctrl+C deletes the VM and asks about the code.",
 	} {
@@ -111,6 +112,12 @@ func TestWrongArguments(t *testing.T) {
 		{[]string{"--browser", "none", "help"}, `Unexpected argument: "--browser"`},
 		{[]string{"purge", "x", "--browser", "firefox"}, `Unexpected argument: "--browser"`},
 		{[]string{"list", "--browser", "firefox"}, `Unexpected argument: "--browser"`},
+		{[]string{"open", "x", "--no-install"}, `Unexpected argument: "--no-install"`},
+		{[]string{"--no-install", "reopen", "x", "--port", "3000"}, `Unexpected argument: "--no-install"`},
+		{[]string{"--no-install", "list"}, `Unexpected argument: "--no-install"`},
+		{[]string{"--no-install"}, `Missing URL or command after: "--no-install"`},
+		{[]string{"--no-install=yes"}, `Unknown command or option: "--no-install=yes"`},
+		{[]string{"--port", "--no-install", sample}, `Invalid port: "--no-install"`},
 		{[]string{"update", "--force"}, `Unexpected argument: "--force"`},
 		{[]string{"doctor", "x"}, `Unexpected argument: "x"`},
 		// There is only one engine

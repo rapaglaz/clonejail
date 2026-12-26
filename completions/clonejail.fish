@@ -20,6 +20,8 @@ function __clonejail_words
         if contains -- $words[1] --port --browser
             set -q words[2]; or return 1
             set -e words[1..2]
+        else if test $words[1] = --no-install
+            set -e words[1]
         else
             printf '%s\n' $words[1]
             set -e words[1]
@@ -27,11 +29,18 @@ function __clonejail_words
     end
 end
 
+# Only a download can skip the installation, so the program refuses open together with this option.
+function __clonejail_no_install
+    contains -- --no-install (commandline -opc)
+end
+
 function __clonejail_wants_command
+    __clonejail_no_install; and return 1
     set -l words (__clonejail_words); and test (count $words) -eq 0
 end
 
 function __clonejail_wants_saved
+    __clonejail_no_install; and return 1
     set -l words (__clonejail_words); and test (count $words) -eq 1; and contains -- $words[1] open reopen
 end
 
@@ -53,11 +62,15 @@ function __clonejail_wants_option
             test (count $words) -le 1; or return 1
         case open reopen
             test (count $words) -le 2; or return 1
+            test $argv[1] = --no-install; and return 1
+            __clonejail_no_install; and return 1
         case '*'
             return 1
     end
     set -l typed (commandline -opc)
     contains -- $argv[1] $typed[1..-2]; and return 1
+    # This option has no value that could still be missing.
+    test $argv[1] = --no-install; and __clonejail_no_install; and return 1
     test $missing -eq 0; or test $typed[-1] = $argv[1]
 end
 
@@ -75,3 +88,4 @@ complete -c clonejail -n __clonejail_wants_purge -a '(__clonejail_sessions saved
 complete -c clonejail -n __clonejail_wants_purge -l all -d 'Delete all sessions with their code'
 complete -c clonejail -n '__clonejail_wants_option --port' -l port -x -d 'Port of the application'
 complete -c clonejail -n '__clonejail_wants_option --browser' -l browser -x -a 'chrome chrome-beta firefox firefox-dev none' -d 'Browser of the editor'
+complete -c clonejail -n '__clonejail_wants_option --no-install' -l no-install -d 'Skip the dependencies'

@@ -21,9 +21,14 @@ _clonejail_sessions() {
 
 _clonejail_commands() {
   local -a commands
+  # Only a download can skip the installation.
+  if (( no_install )); then
+    _message 'URL'
+    return
+  fi
   commands=('open:Open a saved session in a new VM')
   # The other commands take no options, so the program refuses them after one.
-  if (( $#options == 2 )); then
+  if (( ! used )); then
     commands+=(
       'list:Show all sessions'
       'clean:Remove leftovers, keep saved code'
@@ -39,17 +44,22 @@ _clonejail_commands() {
 
 _clonejail() {
   local -a options
-  local -i i=2 count
+  local -i i=2 count used=0 no_install=0
   options=(
     '--port[Port of the application]:port: '
     '--browser[Browser of the editor]:browser:(chrome chrome-beta firefox firefox-dev none)'
+    '--no-install[Skip the dependencies]'
   )
-  # The options can be anywhere. Without those that have a value, the command and the session have a fixed position.
-  while (( i + 1 < CURRENT )); do
-    if [[ $words[i] == --(port|browser) ]]; then
+  # The options can be anywhere. Without the complete ones, the command and the session have a fixed position.
+  while (( i < CURRENT )); do
+    if [[ $words[i] == --no-install ]]; then
+      options=(${options:#$words[i]\[*})
+      words[i]=()
+      (( CURRENT--, used = no_install = 1 ))
+    elif [[ $words[i] == --(port|browser) ]] && (( i + 1 < CURRENT )); then
       options=(${options:#$words[i]\[*})
       words[i,i+1]=()
-      (( CURRENT -= 2 ))
+      (( CURRENT -= 2, used = 1 ))
     else
       (( i++ ))
     fi
@@ -66,12 +76,13 @@ _clonejail() {
   case $words[2] in
     --port|--browser) _arguments $options '1:command or URL: _clonejail_commands' ;;
     open|reopen)
-      if (( count <= 2 )); then
+      options=(${options:#--no-install\[*})
+      if (( count <= 2 && ! no_install )); then
         _arguments $options '1:command: ' '2:session: _clonejail_sessions saved interrupted'
       fi
       ;;
     purge)
-      if (( $#options == 2 )); then
+      if (( ! used )); then
         _arguments '1:command: ' '(--all)2:session: _clonejail_sessions saved interrupted incomplete' '(2)--all[Delete all sessions with their code]'
       fi
       ;;

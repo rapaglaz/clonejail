@@ -330,7 +330,7 @@ func (f fixture) wait(t *testing.T, file string) string {
 
 func TestArguments(t *testing.T) {
 	f := setup(t, "off")
-	for _, args := range [][]string{{"http://example.com/x"}, {"https://user:pass@example.com/x"}, {"https://example.com/x?token=abc"}, {"https://example.com/x#abc"}, {"https://github.com/o x/y/pull/42"}, {"https://github.com/o/y?x/pull/42"}, {sample, "--port"}, {sample, "--port", "65536"}, {sample, "--port", "0"}, {sample, "--port", "1023"}, {sample, "--port", "x"}, {sample, "--ssh"}, {sample, "--browser"}, {sample, "--browser", "safari"}, {sample, "--browser", "none", "--browser", "none"}, {sample, "--port", "3000", "--port", "3000"}} {
+	for _, args := range [][]string{{"http://example.com/x"}, {"https://user:pass@example.com/x"}, {"https://example.com/x?token=abc"}, {"https://example.com/x#abc"}, {"https://github.com/o x/y/pull/42"}, {"https://github.com/o/y?x/pull/42"}, {sample, "--port"}, {sample, "--port", "65536"}, {sample, "--port", "0"}, {sample, "--port", "1023"}, {sample, "--port", "x"}, {sample, "--ssh"}, {sample, "--browser"}, {sample, "--browser", "safari"}, {sample, "--browser", "none", "--browser", "none"}, {sample, "--port", "3000", "--port", "3000"}, {sample, "--no-install", "--no-install"}, {sample, "--no-install", "yes"}} {
 		if status, _, _ := run(args...); status != 2 {
 			t.Errorf("accepted %q", args)
 		}
@@ -367,6 +367,44 @@ func TestPullRequest(t *testing.T) {
 	}
 	if calls := f.get("calls"); calls != "" {
 		t.Error("engine called for an unsupported link", calls)
+	}
+}
+
+func TestNoInstall(t *testing.T) {
+	for _, test := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{sample}, "fetch.sh " + sample},
+		{[]string{sample, "--no-install"}, "fetch.sh --no-install " + sample},
+		{[]string{"--no-install", "--port", "3000", sample}, "fetch.sh --no-install " + sample},
+		{[]string{"https://github.com/o/x/pull/42", "--no-install"}, "fetch.sh --no-install https://github.com/o/x 42"},
+	} {
+		f := setup(t, "download")
+		if status, _, msg := run(test.args...); status != 1 || !strings.Contains(f.get("calls"), "/"+test.want+"\n") {
+			t.Errorf("%q: status %d, %s\n%s", test.args, status, msg, f.get("calls"))
+		}
+	}
+}
+
+func TestDownloadTimeout(t *testing.T) {
+	old := downloadLimit
+	downloadLimit = 2 * time.Second
+	t.Cleanup(func() { downloadLimit = old })
+	for _, args := range [][]string{{sample}, {sample, "--no-install"}} {
+		f := setup(t, "hang-fetch")
+		status, _, msg := run(args...)
+		if status != 1 || !strings.Contains(msg, "deadline exceeded") || strings.Contains(msg, "--no-install") != (len(args) == 1) {
+			t.Errorf("%q: status %d, %s", args, status, msg)
+		}
+		// Without this control the test would pass although nothing was there to delete.
+		if f.get("waiting") != "fetch" {
+			t.Errorf("%q: no download VM before the limit\n%s", args, f.get("calls"))
+		}
+		f.left(t)
+		if f.states() != "" {
+			t.Errorf("%q: state file remains", args)
+		}
 	}
 }
 
