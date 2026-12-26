@@ -55,6 +55,21 @@ Enter or `y` accepts it, `n` or Ctrl+C refuses it. Without a terminal the answer
 The image stays on the Mac and is reused until its input files change or you run `clonejail update`. Do not publish it.
 
 Use a plain HTTPS URL without credentials, a query or a fragment. Private repositories are unsupported.
+
+To inspect a pull request of GitHub before a review, use its link, also when it comes from a fork:
+
+```sh
+clonejail https://github.com/owner/project/pull/42
+```
+
+The session has the code of the pull request on the branch `pr-42`, and the dependencies are installed from its lockfile. The link
+of the tabs `files`, `changes`, `commits` and `checks` works too, but a link to one commit or to a comment is refused. The code is the state at the
+time of the download. In the terminal of the editor, show the changes of a pull request to the default branch with:
+
+```sh
+git diff origin/HEAD...
+```
+
 The download VM clones the repository and installs dependencies with pnpm, npm or Bun.
 It checks for `pnpm-lock.yaml` first, then `package-lock.json` or `npm-shrinkwrap.json`, then `bun.lock` or `bun.lockb`.
 With only `yarn.lock` it skips installation. Without a lockfile, a `packageManager` value starting with `bun@`
@@ -99,7 +114,7 @@ Safari is not supported, because it has no documented option for a private windo
 
 | Command | Effect |
 | --- | --- |
-| `clonejail <url> [--port N] [--browser NAME]` | Download a repository into a new session, for example `hello-world-k3fq` |
+| `clonejail <url> [--port N] [--browser NAME]` | Download a repository or a GitHub pull request into a new session, for example `hello-world-k3fq` or `hello-world-pr-42-k3fq` |
 | `clonejail open <name> [--port N] [--browser NAME]` | Open the saved code in a new VM. `reopen` is the same command |
 | `clonejail list` | Show the name, state, port and URL of all sessions. `ls` is the same command |
 | `clonejail clean` | Show leftovers, ask once and remove them. Saved code is kept |
@@ -123,9 +138,9 @@ A saved session contains everything in `/work`: the code, your changes and `node
 and extensions of the editor and the history of the terminal are not saved. `open` downloads nothing, gives the saved
 volume only to a VM without a network and repeats the isolation check.
 
-Enter, a second Ctrl+C, a closed window, SIGTERM and input without a terminal keep the code. A failed clone, an interrupted
-download and one that takes longer than 20 minutes are deleted without a question. If the removal of the VM
-cannot be confirmed, there is no question and the code stays.
+Enter, a second Ctrl+C, a closed window, SIGTERM and input without a terminal keep the code. A failed clone, a pull request
+that cannot be fetched, an interrupted download and one that takes longer than 20 minutes are deleted without a question.
+If the removal of the VM cannot be confirmed, there is no question and the code stays.
 
 | State | Meaning | `open` | `clean` | `purge` |
 | --- | --- | --- | --- | --- |

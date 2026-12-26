@@ -156,6 +156,20 @@ done
 export lockfile=none
 if /opt/clonejail/fetch.sh https://example.com/o/fixture; then exit 1; fi
 echo 'code kept after a failed installation'
+# Without the pull request the default branch would look like its code.
+cat >/tmp/tools/git <<'GIT'
+#!/bin/sh
+set -eu
+for argument; do test "$argument" != "$step"; done
+mkdir repo
+GIT
+for step in fetch switch; do
+    export step
+    if /opt/clonejail/fetch.sh https://example.com/o/fixture 1; then exit 1; fi
+    test -d repo
+    rm -rf repo
+done
+echo 'missing pull request refused'
 `
 
 func TestAppleDownload(t *testing.T) {
@@ -187,7 +201,7 @@ exec /opt/clonejail/guard.sh sh -ec "$2" sh "$1"`
 		"npm skipped postinstall", "pnpm skipped postinstall", "pnpm skipped the hook file",
 		"bun skipped postinstall", "bun-locked skipped postinstall", "bun-legacy skipped postinstall",
 		"bun created a flat node_modules",
-		"code kept after a failed installation",
+		"code kept after a failed installation", "missing pull request refused",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatal(out)
@@ -244,6 +258,25 @@ grep -qxF '??   no Docker socket' /tmp/unclear
 echo verified`
 	if out := run("vm", "--network", "none", imageTag(), "sh", "-ec", control); !strings.Contains(out, "verified") {
 		t.Fatal(out)
+	}
+}
+
+// The code of a pull request must be there without a network, together with the default branch for a comparison.
+func TestApplePullRequest(t *testing.T) {
+	s := appleSession(t)
+	s.url += "/pull/1"
+	if err := s.download(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	const check = `cd /work/repo
+test "$(git rev-parse HEAD)" = 7044a8a032e85b6ab611033b2ac8af7ce85805b2
+test "$(git branch --show-current)" = pr-1
+test "$(git rev-parse HEAD)" != "$(git rev-parse origin/HEAD)"
+test -n "$(git diff --name-only origin/HEAD...)"
+echo verified`
+	var out strings.Builder
+	if err := s.launch(t.Context(), "vm", 2*time.Minute, terminal{&out}, "--network", "none", imageTag(), "sh", "-ec", check); err != nil || !strings.Contains(out.String(), "verified") {
+		t.Fatal(err, out.String())
 	}
 }
 

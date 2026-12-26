@@ -1,11 +1,20 @@
 #!/bin/sh
-# Usage: fetch.sh <url>. The destination is fixed and the volume is new.
+# Usage: fetch.sh <url> [number of a GitHub pull request]. The destination is fixed and the volume is new.
 set -eu
 
 cd /work
-GIT_TERMINAL_PROMPT=0 git -c core.hooksPath=/dev/null -c protocol.allow=never \
-    -c protocol.https.allow=always clone --no-recurse-submodules -- "$1" repo
+safe_git() {
+    GIT_TERMINAL_PROMPT=0 git -c core.hooksPath=/dev/null -c protocol.allow=never \
+        -c protocol.https.allow=always "$@"
+}
+safe_git clone --no-recurse-submodules -- "$1" repo
 cd repo
+
+# A clone does not contain the code of a pull request from a fork. GitHub keeps it in a ref of the target repository.
+if [ -n "${2:-}" ]; then
+    safe_git fetch --no-recurse-submodules -- origin "refs/pull/$2/head:refs/heads/pr-$2"
+    safe_git switch --no-recurse-submodules "pr-$2"
+fi
 
 # The code can be inspected without its dependencies, so only a failed clone ends with an error
 attempt() {
