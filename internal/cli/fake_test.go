@@ -343,6 +343,32 @@ func TestArguments(t *testing.T) {
 	}
 }
 
+// The session keeps the link of the pull request, and the download gets the repository and the number.
+func TestPullRequest(t *testing.T) {
+	const repo = "https://github.com/o/x.js"
+	for _, tab := range []string{"", "/", "/files", "/changes", "/commits", "/checks/"} {
+		f := setup(t, "download")
+		status, _, msg := run(repo + "/pull/42" + tab)
+		calls := f.get("calls")
+		if status != 1 || !strings.Contains(calls, "fetch.sh "+repo+" 42\n") || !strings.Contains(calls, "clonejail.url="+repo+"/pull/42 ") || !strings.Contains(calls, "clonejail.name=x-js-pr-42-") {
+			t.Errorf("%q: status %d, %s\n%s", tab, status, msg, calls)
+		}
+	}
+	f := setup(t, "")
+	f.status(t, f.seed(t, repo+"/pull/42", "R", "work"), saved)
+
+	// Another revision than the one in the link would be misleading, so such a link is refused.
+	f = setup(t, "off")
+	for _, link := range []string{"/pull/42/commits/7044a8a", "/pull/42/files/7044a8a", "/pull/42/changes/a..b", "/pull/042", "/pull/0", "/pull/x", "/pull/42/x"} {
+		if status, _, msg := run(repo + link); status != 2 || !strings.Contains(msg, "pull request") {
+			t.Errorf("%s: status %d, %s", link, status, msg)
+		}
+	}
+	if calls := f.get("calls"); calls != "" {
+		t.Error("engine called for an unsupported link", calls)
+	}
+}
+
 // Enter accepts, so without a terminal the answer must be no. The input of the child is not even read.
 func TestLicenseRefused(t *testing.T) {
 	f := setup(t, "absent")

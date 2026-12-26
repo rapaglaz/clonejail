@@ -1173,6 +1173,8 @@ func TestTitle(t *testing.T) {
 	owner := strings.Repeat("a", 26)
 	for url, want := range map[string]string{
 		"https://github.com/octocat/Hello-World":         "hello-world-aaaa",
+		"https://github.com/octocat/Hello-World/pull/42": "hello-world-pr-42-aaaa",
+		"https://example.com/octocat/Hello-World/pull/4": "4-aaaa",
 		"https://example.com/o/My_App.v2.git/":           "my-app-v2-aaaa",
 		"https://example.com/o/___":                      "repo-aaaa",
 		"https://example.com/" + strings.Repeat("x", 90): strings.Repeat("x", 40) + "-aaaa",

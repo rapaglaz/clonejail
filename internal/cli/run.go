@@ -203,8 +203,12 @@ func (s session) download(ctx context.Context) error {
 	if err := s.container(ctx, short, io.Discard, slices.Concat([]string{"volume", "create", "-s", "20G"}, s.labels("work"), []string{s.name("work")})...); err != nil {
 		return err
 	}
-	if err := s.launch(ctx, "fetch", 20*time.Minute, &vmLog{out: s.out}, "--user", "root", "--cap-add", "CHOWN", "--cap-add", "NET_ADMIN", "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "SETPCAP",
-		"--entrypoint", scripts+"guard.sh", imageTag(), scripts+"fetch.sh", s.url); err != nil {
+	fetch := []string{scripts + "fetch.sh", s.url}
+	if repo, number := source(s.url); number != "" {
+		fetch = []string{scripts + "fetch.sh", repo, number}
+	}
+	if err := s.launch(ctx, "fetch", 20*time.Minute, &vmLog{out: s.out}, append([]string{"--user", "root", "--cap-add", "CHOWN", "--cap-add", "NET_ADMIN", "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "SETPCAP",
+		"--entrypoint", scripts + "guard.sh", imageTag()}, fetch...)...); err != nil {
 		return err
 	}
 	return s.remove(ctx, "fetch")

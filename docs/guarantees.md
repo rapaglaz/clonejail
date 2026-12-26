@@ -8,6 +8,8 @@ of the installed Apple container and the local image. CI runs only the first gro
 | Failure or risk | Expected result | Test |
 | --- | --- | --- |
 | Unsupported option, engine, URL with credentials, invalid port or browser, an option without a value or given twice | Refuse before calling the engine | `TestWrongArguments`, `TestArguments` |
+| A link to one commit or a range of a pull request | Refuse before calling the engine, because the session would show another revision | `TestPullRequest` |
+| A session of a pull request | The label keeps the link without the tab. The download gets the repository and the number | `TestPullRequest`, `TestTitle` |
 | Service unavailable | Give the start command and leave the service alone | `TestArguments` |
 | License refused, Ctrl+C, end of input or no terminal | No image build, volume creation or download | `TestLicenseRefused`, `TestUpdate` |
 | A question that is not visible, because the output goes to a file, to `/dev/null` or fails | No answer counts, nothing is deleted or built | `TestInvisibleQuestion`, `TestAnswer`, `TestLicenseNotShown` |
@@ -64,13 +66,16 @@ Each manager must create its lockfile without creating the postinstall marker. p
 Bun must install a local dependency with only one of `packageManager`, `bun.lock` or `bun.lockb`. It must leave the
 existing lockfile unchanged, ignore the setting in `.env` that skips installation and never run the scanner from `bunfig.toml`.
 It must create a flat `node_modules` in a workspace whose `bunfig.toml` asks for the isolated linker.
-A damaged lockfile, including `bun.lockb`, must keep the code. A failed clone must be an error.
+A damaged lockfile, including `bun.lockb`, must keep the code. A failed clone must be an error, and so must a pull request that cannot be fetched after the clone.
 
 In a separate offline VM, running each postinstall script explicitly must create its marker. Without the protection,
 pnpm must run its hook and Bun must run the scanner even with `--ignore-scripts`. A test with `bun test` must read
 the dependency from the flat `node_modules` of the download VM. `bun pm trust` must compile a native module without a network,
 and so must `npm rebuild` if the package is already trusted and the project turns off its scripts.
 An access error during the socket check must give an inconclusive result.
+
+`TestApplePullRequest` downloads the first pull request of `octocat/Hello-World`, which comes from a fork. In a VM without a network,
+the branch `pr-1` must be at the known commit and must differ from the default branch.
 
 `TestAppleSession` clones `octocat/Hello-World` over HTTPS. Only the browser launcher is replaced. Each step is a separate
 process in a terminal. The test checks the probe, the editor response, the application port and a connection attempt

@@ -44,7 +44,8 @@ func (s session) sockets() string { return "/tmp/cj-" + s.owner }
 
 // title is computed from the URL and the owner, so a label with another name is detected.
 func (s session) title() string {
-	url := strings.TrimSuffix(s.url, "/")
+	url, number := source(s.url)
+	url = strings.TrimSuffix(url, "/")
 	name := strings.TrimSuffix(url[strings.LastIndex(url, "/")+1:], ".git")
 	name = strings.Trim(notInName.ReplaceAllString(strings.ToLower(name), "-"), "-")
 	if len(name) > 40 {
@@ -52,6 +53,9 @@ func (s session) title() string {
 	}
 	if name == "" {
 		name = "repo"
+	}
+	if number != "" {
+		name += "-pr-" + number
 	}
 	return name + "-" + s.owner[:min(4, len(s.owner))]
 }

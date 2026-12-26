@@ -17,7 +17,7 @@ import (
 const usage = `Open a Git repository in a disposable VM, with VS Code in the browser.
 
 Usage
-  clonejail <https-url>     Open a repository in a new session
+  clonejail <https-url>     Open a repository or a GitHub pull request in a new session
   clonejail open <name>     Open a saved session in a new VM
 
 Sessions
@@ -46,6 +46,11 @@ var (
 	validURL  = regexp.MustCompile(`^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~-]+)+/?$`)
 	validName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
+	// The tabs of a pull request show the same code. A link to one commit or a range does not match, because the session
+	// would show another revision.
+	pullLink    = regexp.MustCompile(`^https://github\.com/[^/]+/[^/]+/pull(/|$)`)
+	pullRequest = regexp.MustCompile(`^(https://github\.com/[^/]+/[^/]+)/pull/([1-9][0-9]{0,9})(/(files|changes|commits|checks))?/?$`)
+
 	// In the help, a line without a full stop is a heading, and two spaces end a command or an option.
 	// A | separates two alternatives and is not typed, so it is not a word and gets no style.
 	helpHeading     = regexp.MustCompile(`(?m)^\S.*[^.\n]$`)
@@ -56,6 +61,14 @@ var (
 
 // allSessions is not a valid name, so it cannot be confused with a session.
 const allSessions = "--all"
+
+// source splits the link of a pull request into the repository and the number. For a repository the number is empty.
+func source(url string) (repo, number string) {
+	if match := pullRequest.FindStringSubmatch(url); match != nil {
+		return match[1], match[2]
+	}
+	return url, ""
+}
 
 func validPort(port string) bool {
 	n, err := strconv.Atoi(port)
@@ -124,6 +137,11 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	default:
 		if !validURL.MatchString(command) {
 			return misuse(stderr, "Unknown command or option", command)
+		}
+		if repo, number := source(command); number != "" {
+			command = repo + "/pull/" + number
+		} else if pullLink.MatchString(command) {
+			return misuse(stderr, "Use the link of the whole pull request, like https://github.com/owner/project/pull/42, and not", command)
 		}
 		command, target = "", command
 		if port == "" {
