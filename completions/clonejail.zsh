@@ -39,7 +39,7 @@ _clonejail_commands() {
 
 _clonejail() {
   local -a options
-  local -i i=2
+  local -i i=2 count
   options=(
     '--port[Port of the application]:port: '
     '--browser[Browser of the editor]:browser:(chrome chrome-beta firefox firefox-dev none)'
@@ -58,15 +58,28 @@ _clonejail() {
     _arguments $options '1:command or URL: _clonejail_commands'
     return
   fi
+  # The words after clonejail, without an option that waits for its value. The program refuses a surplus one.
+  count=$(( CURRENT - 2 ))
+  if [[ $words[CURRENT-1] == --(port|browser) ]]; then
+    (( count-- ))
+  fi
   case $words[2] in
     --port|--browser) _arguments $options '1:command or URL: _clonejail_commands' ;;
-    open|reopen) _arguments $options '1:command: ' '2:session: _clonejail_sessions saved interrupted' ;;
+    open|reopen)
+      if (( count <= 2 )); then
+        _arguments $options '1:command: ' '2:session: _clonejail_sessions saved interrupted'
+      fi
+      ;;
     purge)
       if (( $#options == 2 )); then
         _arguments '1:command: ' '(--all)2:session: _clonejail_sessions saved interrupted incomplete' '(2)--all[Delete all sessions with their code]'
       fi
       ;;
-    https://*) _arguments $options '1:URL: ' ;;
+    https://*)
+      if (( count <= 1 )); then
+        _arguments $options '1:URL: '
+      fi
+      ;;
   esac
 }
 

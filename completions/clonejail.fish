@@ -48,7 +48,11 @@ function __clonejail_wants_option
     set -l words (__clonejail_words)
     set -l missing $status
     switch "$words[1]"
-        case '' 'https://*' open reopen
+        case ''
+        case 'https://*'
+            test (count $words) -le 1; or return 1
+        case open reopen
+            test (count $words) -le 2; or return 1
         case '*'
             return 1
     end
