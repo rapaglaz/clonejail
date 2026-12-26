@@ -245,6 +245,18 @@ func TestDoctorBrowser(t *testing.T) {
 			t.Errorf("%q, %q: status %d, want %s in\n%s", test.variable, test.system, status, test.want, out)
 		}
 	}
+	// macOS can still open it from another directory, so doctor must not call it missing.
+	t.Run("in another directory", func(t *testing.T) {
+		if _, err := os.Stat(developer); err == nil {
+			t.Skip("Firefox Developer Edition is in /Applications")
+		}
+		setup(t, "")
+		t.Setenv(browserVariable, "firefox-dev")
+		const want = "Firefox Developer Edition was not found in /Applications or ~/Applications, but it would be used (CLONEJAIL_BROWSER)."
+		if status, out, _ := run("doctor"); status != 0 || !strings.Contains(out, want) || strings.Contains(out, "not installed") {
+			t.Errorf("status %d, want %q in\n%s", status, want, out)
+		}
+	})
 }
 
 // watched waits for the next check of the VM. It comes after the step that opens a browser, so a test does not look too early.

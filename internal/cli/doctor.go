@@ -155,7 +155,7 @@ func (s session) examineBrowsers(ctx context.Context, home string, r *report) {
 	case variable != "" && !valid:
 		r.bad("Browsers", list, fmt.Sprintf("%s is not valid: %q", browserVariable, variable), "Use one of: "+strings.Join(names, ", "))
 	case !installed:
-		r.odd("Browsers", list, chosen.app+" is not installed, but it would be used ("+reason+").",
+		r.odd("Browsers", list, chosen.app+" was not found in /Applications or ~/Applications, but it would be used ("+reason+").",
 			"Choose another one with "+s.out.paint(cyan, "--browser NAME")+" or open the printed link in a private window.")
 	default:
 		r.good("Browsers", list)
