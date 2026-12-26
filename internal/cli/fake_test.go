@@ -98,6 +98,7 @@ func fake(dir string, args []string) int {
 	}
 	switch {
 	case call == "system status":
+		pause("status")
 		if fault == "off" {
 			return 1
 		}

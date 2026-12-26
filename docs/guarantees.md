@@ -19,6 +19,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 | An answer without the end of the line or with more than 100 characters | It does not count, also when it starts with `y` | `TestAnswer` |
 | Messages cannot be shown during cleanup, for example after the window is closed | The VM is removed anyway | `TestCleanupWithoutScreen` |
 | The check of the image fails or is interrupted | An error, never "missing". No license question and no build | `TestImageUnknown` |
+| The check of the service is interrupted | `doctor` says that its check is not complete, the other commands name the signal. No advice to start the service | `TestServiceUnknown` |
 | The port is in use on the Mac, also on all addresses or only on IPv6 | Take another port. The other program keeps its address | `TestBusyPort` |
 | Completion offers a session in use or in an unknown state, an option that the command refuses, or not all browsers | Offer only names and options that the command accepts, and each browser | `TestZshCompletion`, `TestFishCompletion`, `TestListColumns` |
 | Builder already running | Leave it running. Clean up a new builder also after a build failure. A failed cleanup is a warning and does not change the result of the build | `TestBuilder`, `TestUpdate` |

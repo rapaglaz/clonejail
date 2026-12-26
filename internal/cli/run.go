@@ -108,6 +108,9 @@ func (s session) ask(ctx context.Context, question string) (string, bool) {
 
 func (s session) available(ctx context.Context) error {
 	if err := s.container(ctx, short, io.Discard, "system", "status"); err != nil {
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
 		return fmt.Errorf("%w\nStart the service with: container system start", err)
 	}
 	return nil

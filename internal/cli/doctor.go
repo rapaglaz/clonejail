@@ -17,12 +17,16 @@ var macOS = func() (string, error) { return syscall.Sysctl("kern.osproductversio
 
 // report prints a sign, a name and a value in columns. Hints follow in lines of their own, so a command can be copied.
 type report struct {
+	ctx     context.Context
 	out     *screen
 	width   int
 	healthy bool
 }
 
 func (r *report) row(color, sign, name, value string, hints []string) {
+	if r.ctx.Err() != nil {
+		return // an interrupted check proves nothing
+	}
 	text := fmt.Sprintf("  %s %-*s  %s", r.out.paint(color, sign), r.width, name, value)
 	for _, hint := range hints {
 		text += "\n      " + hint
@@ -37,11 +41,15 @@ func (r *report) bad(name, value string, hints ...string) {
 	r.row(red, "✗", name, value, hints)
 }
 
-// doctor only reads. It returns false when something is missing to run a session.
+// doctor only reads. It returns false when something is missing to run a session or when the check was interrupted.
 func (s session) doctor(ctx context.Context, home string) bool {
-	r := &report{out: s.out, width: len("Apple container"), healthy: true}
+	r := &report{ctx: ctx, out: s.out, width: len("Apple container"), healthy: true}
 	fmt.Fprintln(s.out, s.out.paint(bold, "Setup"))
 	s.examine(ctx, home, r)
+	if ctx.Err() != nil {
+		s.out.warn("Stopped, the check is not complete.")
+		return false
+	}
 	if r.healthy {
 		fmt.Fprintln(s.out, "\n"+s.out.paint(green, "clonejail is ready."))
 	} else {
