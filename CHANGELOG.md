@@ -1,3 +1,12 @@
+## [0.4.1](https://github.com/rapaglaz/clonejail/compare/v0.4.0...v0.4.1) (2026-12-26)
+
+### Bug Fixes
+
+* do not blame the browser after Ctrl+C ([#25](https://github.com/rapaglaz/clonejail/issues/25)) ([ec7a720](https://github.com/rapaglaz/clonejail/commit/ec7a720c58c5416359e1437d8e14c2ecb9eef092))
+* do not call a browser in another directory missing ([#28](https://github.com/rapaglaz/clonejail/issues/28)) ([38fc321](https://github.com/rapaglaz/clonejail/commit/38fc321de43796cf0541a7f6583cc651ddb564de))
+* do not call the service stopped after Ctrl+C ([#27](https://github.com/rapaglaz/clonejail/issues/27)) ([159ff96](https://github.com/rapaglaz/clonejail/commit/159ff962e9be3c2c20c852267a91338266b50482))
+* do not promise that Chrome opens ([#26](https://github.com/rapaglaz/clonejail/issues/26)) ([42accd4](https://github.com/rapaglaz/clonejail/commit/42accd4ebb04a115653714072c3599c82c720d64))
+
 ## [0.4.0](https://github.com/rapaglaz/clonejail/compare/v0.3.0...v0.4.0) (2026-12-26)
 
 ### Features
