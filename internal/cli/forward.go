@@ -92,9 +92,12 @@ func (s session) serve(ctx context.Context) error {
 	}
 	fmt.Fprintf(s.out, "Editor %s\nApp %s\nCtrl+C deletes the VM and asks about the code. Save open files first.\n", link, app)
 	if s.browser.name == "" {
-		b, app, ok := systemBrowser(ctx)
-		if !ok && app != "" {
-			s.out.warn("%s is not supported, so the editor opens in %s. Choose another one with --browser or %s.", app, b.app, browserVariable)
+		b, system, ok := systemBrowser(ctx)
+		if ctx.Err() != nil {
+			return nil // the session ends, so no browser was chosen
+		}
+		if !ok && system != "" {
+			s.out.warn("%s is not supported, so the editor opens in %s. Choose another one with --browser or %s.", system, b.app, browserVariable)
 		} else if !ok {
 			s.out.warn("The default browser of macOS is unknown, so the editor opens in %s.", b.app)
 		}

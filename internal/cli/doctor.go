@@ -122,23 +122,26 @@ func (s session) examineBrowsers(ctx context.Context, home string, r *report) {
 	variable := os.Getenv(browserVariable)
 	chosen, valid := browserNamed(variable)
 	reason := browserVariable
+	installed := chosen.app == "" || chosen.installed(home)
 	if variable == "" {
 		var app string
-		chosen, app, valid = systemBrowser(ctx)
+		var supported bool
+		chosen, app, supported = systemBrowser(ctx)
+		// macOS knows applications in every directory, so its answer needs no check.
+		installed = supported || chosen.installed(home)
 		switch {
-		case valid:
+		case supported:
 			reason = "macOS default"
 		case app != "":
 			reason = "because " + app + " is not supported"
 		default:
 			reason = "because the macOS default is unknown"
 		}
-		valid = true
 	}
 	var names, found []string
 	for _, b := range browsers {
 		names = append(names, b.name)
-		if b.name == chosen.name && (b.app == "" || b.installed(home)) {
+		if b.name == chosen.name && installed {
 			found = append(found, b.name+" ("+reason+")")
 		} else if b.installed(home) {
 			found = append(found, b.name)
@@ -149,9 +152,9 @@ func (s session) examineBrowsers(ctx context.Context, home string, r *report) {
 	}
 	list := strings.Join(found, ", ")
 	switch {
-	case !valid:
+	case variable != "" && !valid:
 		r.bad("Browsers", list, fmt.Sprintf("%s is not valid: %q", browserVariable, variable), "Use one of: "+strings.Join(names, ", "))
-	case chosen.app != "" && !chosen.installed(home):
+	case !installed:
 		r.odd("Browsers", list, chosen.app+" is not installed, but it would be used ("+reason+").",
 			"Choose another one with "+s.out.paint(cyan, "--browser NAME")+" or open the printed link in a private window.")
 	default:

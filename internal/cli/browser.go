@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -42,7 +43,10 @@ func systemBrowser(ctx context.Context) (b browser, app string, ok bool) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	const script = `ObjC.import("AppKit"); $.NSWorkspace.sharedWorkspace.URLForApplicationToOpenURL($.NSURL.URLWithString("https://example.com")).path.js`
-	path, err := exec.CommandContext(ctx, "osascript", "-l", "JavaScript", "-e", script).Output()
+	cmd := exec.CommandContext(ctx, "osascript", "-l", "JavaScript", "-e", script)
+	// Ctrl+C must reach only clonejail. Otherwise the question can fail before the session knows that it ends.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	path, err := cmd.Output()
 	app, isApp := strings.CutSuffix(filepath.Base(strings.TrimSpace(string(path))), ".app")
 	if err != nil || !isApp {
 		return browsers[0], "", false

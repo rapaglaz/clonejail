@@ -36,6 +36,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 | `--browser none` | Only the printed link. No browser starts | `TestBrowser` |
 | The browser is not installed | A warning with its name. No other browser starts and the session continues | `TestBrowser` |
 | No `--browser` | `CLONEJAIL_BROWSER`, then the default browser of macOS. An unsupported or unknown one is replaced by Chrome with a message, never opened without the option for a private window | `TestDefaultBrowser`, `TestDoctorBrowser` |
+| macOS does not answer the question about the default browser | Chrome with a message after 3 seconds. Ctrl+C ends the session at once and opens no browser | `TestSystemBrowserLimit`, `TestDefaultBrowser` |
 | A wrong name in `CLONEJAIL_BROWSER` | Refuse a session before calling the engine, unless `--browser` is used. The other commands work | `TestDefaultBrowser` |
 | `open` after a run with another browser | The default browser again, the choice is not saved | `TestOpen`, `TestBrowser` |
 | SIGINT, SIGTERM or SIGHUP during use | Delete the containers and the socket directory, keep the code | `TestSession`, `TestCtrlC` |

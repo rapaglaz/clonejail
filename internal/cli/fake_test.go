@@ -58,8 +58,19 @@ func fake(dir string, args []string) int {
 	if err := os.Chdir(dir); err != nil {
 		panic(err)
 	}
+	hang := func() {
+		write(fmt.Sprintf("pid-%d", os.Getpid()), "")
+		time.Sleep(2 * time.Minute)
+	}
 	if filepath.Base(os.Args[0]) == "osascript" {
 		write("asked", strings.Join(args, " "))
+		// The race after Ctrl+C is too rare for a test, so its cause is checked.
+		if syscall.Getpgrp() != os.Getpid() {
+			write("unexpected", "osascript in the process group of the terminal")
+		}
+		if os.Getenv("CJ_DEFAULT_BROWSER") == "hang" {
+			hang()
+		}
 		fmt.Println(os.Getenv("CJ_DEFAULT_BROWSER"))
 		return 0
 	}
@@ -71,10 +82,6 @@ func fake(dir string, args []string) int {
 	fmt.Fprintln(f, call)
 	f.Close()
 	fault := os.Getenv("CJ_FAULT")
-	hang := func() {
-		write(fmt.Sprintf("pid-%d", os.Getpid()), "")
-		time.Sleep(2 * time.Minute)
-	}
 	pause := func(stage string) {
 		if fault == "hang-"+stage {
 			write("waiting", stage)
