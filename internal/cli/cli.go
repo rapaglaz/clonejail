@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime/debug"
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -32,7 +31,7 @@ Setup
 
 Options for <https-url> and open
   --port N                  Port of the application (new session: 4200)
-  --browser NAME            chrome (default), chrome-beta, firefox, firefox-dev, none
+  --browser NAME            chrome, chrome-beta, firefox, firefox-dev, none
   --no-install              Skip the dependencies, only for <https-url>
 
 Examples
@@ -42,6 +41,7 @@ Examples
 
 Ctrl+C deletes the VM and asks about the code.
 The start of a name is enough when only one session matches.
+Without --browser, the editor opens in the browser of CLONEJAIL_BROWSER or in the default browser of macOS.
 `
 
 var (
@@ -83,7 +83,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	// The options can be anywhere, so they are taken out before the command is read.
 	var words []string
-	target, port, chosen := "", "", browsers[0]
+	target, port, chosen := "", "", browser{}
 	first, seen := "", map[string]bool{}
 	for i := 0; i < len(args); i++ {
 		option := args[i]
@@ -111,11 +111,10 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			}
 			continue
 		}
-		found := slices.IndexFunc(browsers, func(b browser) bool { return b.name == value })
-		if found < 0 {
+		var ok bool
+		if chosen, ok = browserNamed(value); !ok {
 			return misuse(stderr, "Invalid browser", value)
 		}
-		chosen = browsers[found]
 	}
 	if len(words) == 0 {
 		return misuse(stderr, "Missing URL or command after", args[len(args)-1])
@@ -164,6 +163,13 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	if len(rest) > 0 {
 		return misuse(stderr, "Unexpected argument", rest[0])
+	}
+	// Only these commands open a browser, so a wrong value must not stop the others.
+	if name := os.Getenv(browserVariable); name != "" && chosen.name == "" && (command == "" || command == "open" || command == "reopen") {
+		var ok bool
+		if chosen, ok = browserNamed(name); !ok {
+			return misuse(stderr, "Invalid browser in "+browserVariable, name)
+		}
 	}
 
 	switch command {

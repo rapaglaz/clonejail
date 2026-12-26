@@ -24,7 +24,7 @@ const sample = "https://example.com/o/x"
 func TestMain(m *testing.M) {
 	if dir := os.Getenv("CJ_FAKE"); dir != "" {
 		switch filepath.Base(os.Args[0]) {
-		case "container", "open":
+		case "container", "open", "osascript":
 			os.Exit(fake(dir, os.Args[1:]))
 		}
 		if os.Getenv("CJ_CHILD") != "" {
@@ -57,6 +57,11 @@ func fakePath(id string) string {
 func fake(dir string, args []string) int {
 	if err := os.Chdir(dir); err != nil {
 		panic(err)
+	}
+	if filepath.Base(os.Args[0]) == "osascript" {
+		write("asked", strings.Join(args, " "))
+		fmt.Println(os.Getenv("CJ_DEFAULT_BROWSER"))
+		return 0
 	}
 	call := strings.Join(args, " ")
 	f, err := os.OpenFile("calls", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
@@ -265,7 +270,7 @@ func setup(t *testing.T, fault string) fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"open", "container"} {
+	for _, name := range []string{"open", "container", "osascript"} {
 		if err := os.Symlink(exe, filepath.Join(dir, name)); err != nil {
 			t.Fatal(err)
 		}
@@ -280,6 +285,8 @@ func setup(t *testing.T, fault string) fixture {
 	t.Setenv("PATH", dir)
 	t.Setenv("HOME", filepath.Join(dir, "home"))
 	t.Setenv("GORACE", "atexit_sleep_ms=0")
+	t.Setenv("CJ_DEFAULT_BROWSER", "/Applications/Google Chrome.app")
+	t.Setenv(browserVariable, "") // the owner can have one
 	f := fixture{dir}
 	t.Cleanup(func() {
 		for _, key := range []string{"unexpected", "other"} {

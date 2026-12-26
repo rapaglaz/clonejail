@@ -1,24 +1,56 @@
 package cli
 
 import (
+	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
+	"time"
 )
 
-// browser opens the editor. Without an app, also as the zero value, only the link is printed.
+// browserVariable replaces the default browser of macOS for clonejail.
+const browserVariable = "CLONEJAIL_BROWSER"
+
+// browser opens the editor. Without an app only the link is printed. The zero value means that nothing was chosen.
 type browser struct {
 	name, app string
 	private   []string // options for a private window, the address follows them
 }
 
-// The first one is the default.
+// The first one is used when the default browser of macOS is unknown or not in this list.
 var browsers = []browser{
 	{"chrome", "Google Chrome", []string{"--incognito", "--new-window"}},
 	{"chrome-beta", "Google Chrome Beta", []string{"--incognito", "--new-window"}},
 	{"firefox", "Firefox", []string{"-private-window"}},
 	{"firefox-dev", "Firefox Developer Edition", []string{"-private-window"}},
 	{name: "none"},
+}
+
+func browserNamed(name string) (browser, bool) {
+	i := slices.IndexFunc(browsers, func(b browser) bool { return b.name == name })
+	if i < 0 {
+		return browser{}, false
+	}
+	return browsers[i], true
+}
+
+// systemBrowser returns the default browser of macOS. The system only selects one of the list, because clonejail must know
+// the option for a private window. Otherwise the result is false, with the name of the application if it is known.
+func systemBrowser(ctx context.Context) (b browser, app string, ok bool) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	const script = `ObjC.import("AppKit"); $.NSWorkspace.sharedWorkspace.URLForApplicationToOpenURL($.NSURL.URLWithString("https://example.com")).path.js`
+	path, err := exec.CommandContext(ctx, "osascript", "-l", "JavaScript", "-e", script).Output()
+	app, isApp := strings.CutSuffix(filepath.Base(strings.TrimSpace(string(path))), ".app")
+	if err != nil || !isApp {
+		return browsers[0], "", false
+	}
+	if i := slices.IndexFunc(browsers, func(b browser) bool { return b.app == app }); i >= 0 {
+		return browsers[i], app, true
+	}
+	return browsers[0], printable(app), false
 }
 
 // args are the arguments of the open command of macOS.
