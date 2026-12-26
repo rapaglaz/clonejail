@@ -33,6 +33,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 | The language of the browser is not English | The redirect sets a cookie, so the editor is in English | `TestSession` |
 | Editor accepts anonymous access or rejects the token | Refuse the session. Require 403 without the token and 200 or 302 with it | `TestEditor` |
 | A token in process arguments or a reusable redirect | Pass the token by environment to the VM and redirect the browser once | `TestSession`, `TestBrowser` |
+| The browser never asks for the redirect | Its port closes after 30 seconds, the session continues | `TestRedirectLimit` |
 | The editor opens in a normal window | Pass the option for a private window to each browser | `TestBrowser` |
 | `--browser none` | Only the printed link. No browser starts | `TestBrowser` |
 | The browser is not installed | A warning with its name. No other browser starts and the session continues | `TestBrowser` |

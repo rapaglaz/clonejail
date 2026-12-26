@@ -32,6 +32,9 @@ func TestMain(m *testing.M) {
 			if os.Getenv("CJ_FAULT") == "slow-probe" {
 				probeLimit = 3 * time.Second
 			}
+			if os.Getenv("CJ_FAULT") == "idle-browser" {
+				redirectLimit = 2 * time.Second
+			}
 			os.Exit(Run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 		}
 	}
