@@ -4,7 +4,8 @@ Open a public Git repository in a disposable Apple VM with VS Code in the browse
 This is a personal tool for inspecting unfamiliar code. See the [security model](#security-model) before use.
 
 **Ctrl+C deletes the VM and then asks whether to delete the code too.** Only the answer `y` deletes it.
-A saved session can be opened again in a new VM. Closing the browser leaves the session running.
+A saved session can be opened again in a new VM. Closing the browser leaves the session running, and Enter in its terminal
+opens the editor again.
 
 ## Install
 

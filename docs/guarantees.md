@@ -35,9 +35,12 @@ of the installed Apple container and the local image. CI runs only the first gro
 | A remaining volume | Report the manual removal command and keep the state file | `TestClean` |
 | The language of the browser is not English | The redirect sets a cookie, so the editor is in English | `TestSession` |
 | Editor accepts anonymous access or rejects the token | Refuse the session. Require 403 without the token and 200 or 302 with it | `TestEditor` |
-| A token in process arguments or a reusable redirect | Pass the token by environment to the VM and redirect the browser once | `TestSession`, `TestBrowser` |
+| A token in process arguments or a reusable redirect | Pass the token by environment to the VM. Each opening of the browser gets a new address that redirects once | `TestSession`, `TestBrowser`, `TestReopenBrowser` |
 | The browser never asks for the redirect | Its port closes after 30 seconds, the session continues | `TestRedirectLimit` |
-| The editor opens in a normal window | Pass the option for a private window to each browser | `TestBrowser` |
+| The editor opens in a normal window | Pass the option for a private window to each browser, also when Enter opens it again | `TestBrowser`, `TestReopenBrowser` |
+| Enter during a session, also held down or before the editor is ready | One new window, none before the editor is ready. A line with text does nothing | `TestReopenBrowser` |
+| Enter during a session, then Ctrl+C and an answer | The session does not take the answer to the question about the code | `TestReopenBrowser` |
+| The session runs in the background of the shell | It does not read the terminal, because macOS would stop it together with the ports | `TestReopenBrowser` |
 | `--browser none` | Only the printed link. No browser starts | `TestBrowser` |
 | The browser is not installed | A warning with its name. No other browser starts and the session continues | `TestBrowser` |
 | Ctrl+C while the browser starts | The session ends without a warning about the browser | `TestBrowser` |

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/http"
 	"net/url"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -202,6 +204,116 @@ func TestDefaultBrowser(t *testing.T) {
 		if status, _, msg := run("list"); status != 1 || !strings.Contains(msg, "container system start") {
 			t.Error("list does not open a browser, so it must reach the engine", status, msg)
 		}
+	})
+}
+
+// Enter in the terminal of a session is the way back after the browser was closed.
+func TestReopenBrowser(t *testing.T) {
+	const window, links = "-na Firefox --args -private-window http://127.0.0.1:", "Ctrl+C deletes the VM and asks about the code."
+	// Nothing shows that a key was ignored, so the tests wait longer than the session needs to read it.
+	settle := func() { time.Sleep(500 * time.Millisecond) }
+	t.Run("Enter", func(t *testing.T) {
+		f := setup(t, "")
+		c := f.working(t, sample, "--browser", "firefox", "--port", freePort(t))
+		first := f.get("opened")
+		f.watched(t)
+		c.press(t, "x\n")
+		settle()
+		if got := strings.Count(f.get("calls"), window); got != 1 {
+			t.Fatalf("a line with text opened the browser, %d calls", got)
+		}
+		f.forget("opened")
+		c.press(t, "\n\n\n") // a key that is held down
+		second := f.wait(t, "opened")
+		settle()
+		if got := strings.Count(f.get("calls"), window); got != 2 {
+			t.Errorf("want one more private window, got %d calls in %s", got, f.get("calls"))
+		}
+		if got := strings.Count(c.String(), links); got != 2 {
+			t.Errorf("the links are shown %d times", got)
+		}
+		if first == second || strings.Contains(f.get("calls"), f.get("token")) {
+			t.Error("address used again or token in arguments")
+		}
+		client := http.Client{Timeout: 2 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		for _, link := range []string{first, second} {
+			for _, works := range []bool{true, false} {
+				r, err := client.Get(link)
+				if err == nil {
+					r.Body.Close()
+				}
+				if got := err == nil && r.StatusCode == 302 && strings.HasSuffix(r.Header.Get("Location"), "?tkn="+f.get("token")); got != works {
+					t.Errorf("%s: redirect %v, want %v", link, got, works)
+				}
+			}
+		}
+		// The session must not read the answer to the question.
+		c.press(t, "\x03")
+		c.expect(t, "[y/N] ")
+		c.press(t, "y\n")
+		c.expect(t, "Code deleted")
+		if status := c.end(t); status != 0 {
+			t.Fatal(status, c)
+		}
+		f.left(t)
+	})
+	t.Run("none", func(t *testing.T) {
+		f := setup(t, "")
+		c := f.console(t, sample, "--browser", "none", "--port", freePort(t))
+		f.editor(t)
+		c.expect(t, "Enter shows the links again.")
+		f.watched(t)
+		c.press(t, "\n")
+		settle()
+		if strings.Count(c.String(), links) != 2 || f.get("opened") != "" {
+			t.Error("want the links twice and no browser", c)
+		}
+		f.keep(t, c)
+	})
+	t.Run("before the editor is ready", func(t *testing.T) {
+		f := setup(t, "")
+		c := f.console(t, sample, "--browser", "firefox", "--port", freePort(t))
+		f.wait(t, "socket")
+		c.press(t, "\n")
+		f.editor(t)
+		f.wait(t, "opened")
+		f.watched(t)
+		settle()
+		if got := strings.Count(f.get("calls"), window); got != 1 {
+			t.Errorf("%d windows", got)
+		}
+		f.keep(t, c)
+	})
+	// Reading the terminal in the background stops a process, and then the ports do not answer.
+	t.Run("in the background", func(t *testing.T) {
+		f := setup(t, "")
+		port := freePort(t)
+		exe, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := inTerminal(t, "/bin/sh", "-c", `set -m; "$0" "$@" & echo "job $!."; wait`, exe, sample, "--browser", "firefox", "--port", port)
+		f.editor(t)
+		f.wait(t, "opened")
+		f.watched(t)
+		c.press(t, "\n")
+		settle()
+		client := http.Client{Timeout: 2 * time.Second}
+		if r, err := client.Get("http://127.0.0.1:" + port + "/"); err != nil {
+			t.Error("the session was stopped", err)
+		} else {
+			r.Body.Close()
+		}
+		var job int
+		if _, after, ok := strings.Cut(c.String(), "job "); !ok {
+			t.Fatal("no job", c)
+		} else if _, err := fmt.Sscanf(after, "%d.", &job); err != nil {
+			t.Fatal(err)
+		}
+		syscall.Kill(job, syscall.SIGTERM)
+		syscall.Kill(job, syscall.SIGCONT)
+		c.end(t)
+		f.left(t, "work")
 	})
 }
 

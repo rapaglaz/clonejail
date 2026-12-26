@@ -114,11 +114,16 @@ func openTerminal(t *testing.T) (master, tty *os.File) {
 
 func (f fixture) console(t *testing.T, args ...string) *console {
 	t.Helper()
+	exe, _ := os.Executable()
+	return inTerminal(t, exe, args...)
+}
+
+func inTerminal(t *testing.T, program string, args ...string) *console {
+	t.Helper()
 	master, tty := openTerminal(t)
 	defer tty.Close()
-	exe, _ := os.Executable()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
-	c := &console{cmd: exec.CommandContext(ctx, exe, args...), master: master, closed: make(chan struct{})}
+	c := &console{cmd: exec.CommandContext(ctx, program, args...), master: master, closed: make(chan struct{})}
 	c.cmd.Env = append(os.Environ(), "CJ_CHILD=1")
 	c.cmd.Stdin, c.cmd.Stdout, c.cmd.Stderr = tty, tty, tty
 	c.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
@@ -1149,6 +1154,7 @@ func TestMessages(t *testing.T) {
 			for _, want := range []string{
 				"{bold}Session NAME, VM VM_ID{reset}\n",
 				"\n\n{bold}{cyan}Editor WEB{reset}\n{bold}{cyan}App http://127.0.0.1:PORT/{reset}\n" +
+					"{bold}Enter shows the links and opens the editor again.{reset}\n" +
 					"{bold}Ctrl+C deletes the VM and asks about the code. Save open files first.{reset}\n\n",
 				// The terminal writes ^C without the end of the line.
 				"\n{green}✓ VM deleted{reset}\n{bold}Delete the code too? [y/N] {reset}",

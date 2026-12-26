@@ -94,9 +94,17 @@ func (s session) serve(ctx context.Context) error {
 	if app != "http://127.0.0.1:"+s.port+"/" {
 		s.out.warn("Port %s is in use on the Mac, so the application gets another address there. In the VM it still uses %s.", s.port, s.port)
 	}
+	block := "\n" + s.out.paint(bold+cyan, "Editor "+link) + "\n" + s.out.paint(bold+cyan, "App "+app) + "\n"
+	if s.interactive() {
+		hint := "Enter shows the links and opens the editor again."
+		if s.browser.name == "none" {
+			hint = "Enter shows the links again."
+		}
+		block += s.out.paint(bold, hint) + "\n"
+	}
+	block += s.out.paint(bold, "Ctrl+C deletes the VM and asks about the code. Save open files first.") + "\n\n"
 	// One write, so that the log of the VM cannot come between the lines.
-	fmt.Fprintf(s.out, "\n%s\n%s\n%s\n\n", s.out.paint(bold+cyan, "Editor "+link), s.out.paint(bold+cyan, "App "+app),
-		s.out.paint(bold, "Ctrl+C deletes the VM and asks about the code. Save open files first."))
+	fmt.Fprint(s.out, block)
 	if s.browser.name == "" {
 		b, system, ok := systemBrowser(ctx)
 		if ctx.Err() != nil {
@@ -109,10 +117,23 @@ func (s session) serve(ctx context.Context) error {
 		}
 		s.browser = b
 	}
-	if s.browser.app == "" {
-		return s.watch(ctx)
+	if err := s.openBrowser(ctx, link); err != nil {
+		return err
 	}
-	// A single redirect keeps the token out of the process list.
+	defer s.onEnter(ctx, func() {
+		fmt.Fprint(s.out, block)
+		if err := s.openBrowser(ctx, link); err != nil {
+			s.out.warn("Cannot open the editor again: %v. Use the link in a private window.", err)
+		}
+	})()
+	return s.watch(ctx)
+}
+
+// openBrowser makes a new redirect for each call, because a single use of it keeps the token out of the process list.
+func (s session) openBrowser(ctx context.Context, link string) error {
+	if s.browser.app == "" {
+		return nil
+	}
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return err
@@ -130,15 +151,16 @@ func (s session) serve(ctx context.Context) error {
 		http.Redirect(w, r, link, http.StatusFound)
 	})
 	go server.Serve(l)
-	defer server.Close()
-	defer time.AfterFunc(redirectLimit, func() { server.Close() }).Stop()
+	// The redirect must still answer after the return.
+	limit, cancel := context.WithTimeout(ctx, redirectLimit)
+	context.AfterFunc(limit, func() { cancel(); server.Close() })
 	opener := exec.CommandContext(ctx, "open", s.browser.args("http://"+l.Addr().String()+path)...)
 	// Ctrl+C must reach only clonejail. Otherwise "open" can fail before the session knows that it ends.
 	opener.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := opener.Run(); err != nil && ctx.Err() == nil {
 		s.out.warn("Cannot open %s. Use the link in a private window.", s.browser.app)
 	}
-	return s.watch(ctx)
+	return nil
 }
 
 func reachable(ctx context.Context, web, link string) error {

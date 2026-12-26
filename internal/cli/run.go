@@ -72,8 +72,7 @@ const answerLimit = 100
 func (s session) ask(ctx context.Context, question string) (string, bool) {
 	if file, ok := s.in.(*os.File); ok && isTerminal(file) {
 		// Keys pressed before the question are not an answer to it.
-		queue := int32(1) // FREAD
-		_, _, _ = syscall.Syscall(syscall.SYS_IOCTL, file.Fd(), syscall.TIOCFLUSH, uintptr(unsafe.Pointer(&queue)))
+		discardKeys(file.Fd())
 	}
 	if _, err := fmt.Fprint(s.out, s.out.paint(bold, question)); err != nil {
 		return "", false
@@ -109,6 +108,57 @@ func (s session) ask(ctx context.Context, question string) (string, bool) {
 	}
 	fmt.Fprintln(s.out)
 	return "", false
+}
+
+func discardKeys(tty uintptr) {
+	queue := int32(1) // FREAD
+	_, _, _ = syscall.Syscall(syscall.SYS_IOCTL, tty, syscall.TIOCFLUSH, uintptr(unsafe.Pointer(&queue)))
+}
+
+// onEnter calls action for each empty line, until stop returns. A read that waits could not be ended, so it would take the
+// answer to the next question. The terminal is opened again for this, because the shell shares the mode of the standard input.
+func (s session) onEnter(ctx context.Context, action func()) (stop func()) {
+	if !s.interactive() {
+		return func() {}
+	}
+	tty, err := syscall.Open("/dev/tty", syscall.O_RDONLY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return func() {}
+	}
+	// In the background, macOS stops a process that reads or discards keys, and the ports would stop with it.
+	foreground := func() bool {
+		var group int32
+		_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, uintptr(tty), syscall.TIOCGPGRP, uintptr(unsafe.Pointer(&group)))
+		return errno == 0 && int(group) == syscall.Getpgrp()
+	}
+	discard := func() {
+		if foreground() {
+			discardKeys(uintptr(tty))
+		}
+	}
+	discard()
+	ctx, cancel := context.WithCancel(ctx)
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		defer syscall.Close(tty)
+		for line := make([]byte, 1024); ; {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(100 * time.Millisecond):
+			}
+			if !foreground() {
+				continue
+			}
+			// The terminal gives one whole line, or an error when there is none.
+			if n, err := syscall.Read(tty, line); err == nil && string(line[:n]) == "\n" {
+				action()
+				discard() // a key that is held down is one request
+			}
+		}
+	}()
+	return func() { cancel(); <-ended }
 }
 
 var errUnregistered = errors.New("the service of Apple container is not registered")
