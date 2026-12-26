@@ -49,8 +49,8 @@ var (
 	// In the help, a line without a full stop is a heading, and two spaces end a command or an option.
 	helpHeading     = regexp.MustCompile(`(?m)^\S.*[^.\n]$`)
 	helpSyntax      = regexp.MustCompile(`(?m)^  \S+(?: \S+)*  `)
-	helpWord        = regexp.MustCompile(`\S+`)
-	helpPlaceholder = regexp.MustCompile(`^(<.*>|[A-Z]+|\|)$`)
+	helpWord        = regexp.MustCompile(`[^\s|]+`)
+	helpPlaceholder = regexp.MustCompile(`^(<.*>|[A-Z]+)$`)
 )
 
 // allSessions is not a valid name, so it cannot be confused with a session.

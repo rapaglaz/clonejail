@@ -12,9 +12,10 @@ import (
 )
 
 const (
-	red, yellow, green, gray = "\x1b[31m", "\x1b[33m", "\x1b[32m", "\x1b[90m"
-	cyan, bold               = "\x1b[36m", "\x1b[1m"
-	reset                    = "\x1b[0m"
+	// gray is a fixed shade, because many dark themes set bright black so close to the background that it is not readable.
+	red, yellow, green = "\x1b[31m", "\x1b[33m", "\x1b[32m"
+	cyan, gray, bold   = "\x1b[36m", "\x1b[38;5;247m", "\x1b[1m"
+	reset              = "\x1b[0m"
 
 	lineLimit = 1000
 	vmPrefix  = "vm │ "
@@ -119,18 +120,17 @@ func (l *vmLog) flush() {
 		text += " …"
 	}
 	l.line, l.cut = l.line[:0], false
-	color := gray
+	line := vmPrefix + text
 	if failures.MatchString(text) {
-		color = red
+		line = l.out.paint(red, line)
 	} else if warnings.MatchString(text) {
-		color = yellow
+		line = l.out.paint(yellow, line)
 	}
-	text = l.out.paint(color, vmPrefix+text)
 	if l.out.tty {
 		// A wrapped line would continue in the first column without the prefix, so wrapping is off for this line.
-		text = "\x1b[?7l" + text + "\x1b[?7h"
+		line = "\x1b[?7l" + line + "\x1b[?7h"
 	}
-	io.WriteString(l.out, text+"\n")
+	io.WriteString(l.out, line+"\n")
 }
 
 // close prints a last line that has no end.
