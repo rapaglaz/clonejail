@@ -58,7 +58,7 @@ func TestScreen(t *testing.T) {
 	// Without wrapping, the rest of a long line cannot start in the first column without the prefix.
 	want := "\x1b[?7l" + red + "vm │ npm error x" + reset + "\x1b[?7h\n" +
 		"\x1b[?7l" + yellow + "vm │ npm warn y" + reset + "\x1b[?7h\n" +
-		"\x1b[?7l" + gray + "vm │ plain" + reset + "\x1b[?7h\n" +
+		"\x1b[?7lvm │ plain\x1b[?7h\n" +
 		green + "✓" + reset + " ready\n"
 	if out.String() != want {
 		t.Fatalf("wrapped or wrong colours: %q", out.String())
