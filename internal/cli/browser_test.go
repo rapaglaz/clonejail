@@ -35,15 +35,15 @@ func TestBrowser(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"default", []string{"--port", port}, "-na Google Chrome --args --incognito --new-window"},
-		{"chrome", []string{"--browser", "chrome", "--port", port}, "-na Google Chrome --args --incognito --new-window"},
-		{"chrome-beta", []string{"--port", port, "--browser", "chrome-beta"}, "-na Google Chrome Beta --args --incognito --new-window"},
-		{"firefox", []string{"--browser", "firefox", "--port", port}, "-na Firefox --args -private-window"},
-		{"firefox-dev", []string{"--port", port, "--browser", "firefox-dev"}, "-na Firefox Developer Edition --args -private-window"},
+		{"default", []string{sample, "--port", port}, "-na Google Chrome --args --incognito --new-window"},
+		{"chrome", []string{sample, "--browser", "chrome", "--port", port}, "-na Google Chrome --args --incognito --new-window"},
+		{"chrome-beta", []string{"--port", port, sample, "--browser", "chrome-beta"}, "-na Google Chrome Beta --args --incognito --new-window"},
+		{"firefox", []string{"--browser", "firefox", "--port", port, sample}, "-na Firefox --args -private-window"},
+		{"firefox-dev", []string{sample, "--port", port, "--browser", "firefox-dev"}, "-na Firefox Developer Edition --args -private-window"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f := setup(t, "")
-			c := f.working(t, append([]string{sample}, test.args...)...)
+			c := f.working(t, test.args...)
 			if got := f.opened(t); got != test.want {
 				t.Errorf("got %q, want %q", got, test.want)
 			}

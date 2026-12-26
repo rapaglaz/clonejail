@@ -19,37 +19,54 @@ _clonejail_sessions() {
   fi
 }
 
+_clonejail_commands() {
+  local -a commands
+  commands=('open:Open a saved session in a new VM')
+  # The other commands take no options, so the program refuses them after one.
+  if (( $#options == 2 )); then
+    commands+=(
+      'list:Show all sessions'
+      'clean:Remove leftovers, keep saved code'
+      'purge:Delete one session or all of them with the code'
+      'update:Build the image again'
+      'doctor:Check the setup, change nothing'
+      'help:Show the help'
+      'version:Show the version'
+    )
+  fi
+  _describe -t commands 'command' commands
+}
+
 _clonejail() {
-  local curcontext=$curcontext state
-  local -a line commands options
-  local -A opt_args
-  commands=(
-    'open:Open a saved session in a new VM'
-    'list:Show all sessions'
-    'clean:Remove leftovers, keep saved code'
-    'purge:Delete one session or all of them with the code'
-    'update:Build the image again'
-    'doctor:Check the setup, change nothing'
-    'help:Show the help'
-    'version:Show the version'
-  )
+  local -a options
+  local -i i=2
   options=(
     '--port[Port of the application]:port: '
     '--browser[Browser of the editor]:browser:(chrome chrome-beta firefox firefox-dev none)'
   )
-  _arguments -C '1:command or URL:->command' '*::argument:->argument' && return
-  if [[ $state == command ]]; then
-    _describe -t commands 'command' commands
+  # The options can be anywhere. Without those that have a value, the command and the session have a fixed position.
+  while (( i + 1 < CURRENT )); do
+    if [[ $words[i] == --(port|browser) ]]; then
+      options=(${options:#$words[i]\[*})
+      words[i,i+1]=()
+      (( CURRENT -= 2 ))
+    else
+      (( i++ ))
+    fi
+  done
+  if (( CURRENT == 2 )); then
+    _arguments $options '1:command or URL: _clonejail_commands'
     return
   fi
-  case $words[1] in
-    open|reopen)
-      # The program takes the name of the session before the options.
-      (( CURRENT > 2 )) && [[ $words[2] != -* ]] || options=()
-      _arguments '1:session: _clonejail_sessions saved interrupted' $options
+  case $words[2] in
+    --port|--browser) _arguments $options '1:command or URL: _clonejail_commands' ;;
+    open|reopen) _arguments $options '1:command: ' '2:session: _clonejail_sessions saved interrupted' ;;
+    purge)
+      if (( $#options == 2 )); then
+        _arguments '1:command: ' '(--all)2:session: _clonejail_sessions saved interrupted incomplete' '(2)--all[Delete all sessions with their code]'
+      fi
       ;;
-    purge) _arguments '(--all)1:session: _clonejail_sessions saved interrupted incomplete' '(1)--all[Delete all sessions with their code]' ;;
-    https://*) _arguments $options ;;
+    https://*) _arguments $options '1:URL: ' ;;
   esac
 }
 

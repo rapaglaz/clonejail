@@ -53,8 +53,43 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		args = []string{"help"}
 	}
-	command, rest := args[0], args[1:]
+	// The options can be anywhere, so they are taken out before the command is read.
+	var words []string
 	target, port, chosen := "", "", browsers[0]
+	first, seen := "", map[string]bool{}
+	for i := 0; i < len(args); i++ {
+		option := args[i]
+		if option != "--port" && option != "--browser" {
+			words = append(words, option)
+			continue
+		}
+		if seen[option] {
+			return misuse(stderr, "Repeated option", option)
+		}
+		seen[option] = true
+		if first == "" {
+			first = option
+		}
+		if i++; i == len(args) {
+			return misuse(stderr, "Missing value after", option)
+		}
+		value := args[i]
+		if option == "--port" {
+			if port = value; !validPort(port) {
+				return misuse(stderr, "Invalid port", port)
+			}
+			continue
+		}
+		found := slices.IndexFunc(browsers, func(b browser) bool { return b.name == value })
+		if found < 0 {
+			return misuse(stderr, "Invalid browser", value)
+		}
+		chosen = browsers[found]
+	}
+	if len(words) == 0 {
+		return misuse(stderr, "Missing URL or command after", args[len(args)-1])
+	}
+	command, rest := words[0], words[1:]
 	switch command {
 	case "help", "-h", "--help", "version", "--version", "list", "ls", "update", "doctor":
 	case "clean":
@@ -77,31 +112,13 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		if !validURL.MatchString(command) {
 			return misuse(stderr, "Unknown command or option", command)
 		}
-		command, target, port = "", command, "4200"
+		command, target = "", command
+		if port == "" {
+			port = "4200"
+		}
 	}
-	takesOptions := command == "" || command == "open" || command == "reopen"
-	seen := map[string]bool{}
-	for ; takesOptions && len(rest) > 0 && (rest[0] == "--port" || rest[0] == "--browser"); rest = rest[2:] {
-		option := rest[0]
-		if seen[option] {
-			return misuse(stderr, "Repeated option", option)
-		}
-		seen[option] = true
-		if len(rest) == 1 {
-			return misuse(stderr, "Missing value after", option)
-		}
-		value := rest[1]
-		if option == "--port" {
-			if port = value; !validPort(port) {
-				return misuse(stderr, "Invalid port", port)
-			}
-			continue
-		}
-		i := slices.IndexFunc(browsers, func(b browser) bool { return b.name == value })
-		if i < 0 {
-			return misuse(stderr, "Invalid browser", value)
-		}
-		chosen = browsers[i]
+	if first != "" && command != "" && command != "open" && command != "reopen" {
+		return misuse(stderr, "Unexpected argument", first)
 	}
 	if len(rest) > 0 {
 		return misuse(stderr, "Unexpected argument", rest[0])
