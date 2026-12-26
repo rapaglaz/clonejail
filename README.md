@@ -91,7 +91,7 @@ clonejail open my-project --browser none
 | `firefox-dev` | Firefox Developer Edition |
 | `none` | No browser. Open the printed link yourself in a private window |
 
-The choice is valid for one run and is not saved in the session. `--browser` and `--port` can be in any order after the URL or the name.
+The choice is valid for one run and is not saved in the session. `--browser` and `--port` can be before or after the URL or the name.
 If the browser is not installed, clonejail prints a warning and the session continues. Use the printed link then.
 Safari is not supported, because it has no documented option for a private window.
 

@@ -57,28 +57,49 @@ func TestZshCompletion(t *testing.T) {
 	offered(t, shell(t, "zsh", "-fc", stub, "zsh", file, "saved", "interrupted"), "done-aaaa", "left-bbbb")
 	offered(t, shell(t, "zsh", "-fc", stub, "zsh", file, "saved", "interrupted", "incomplete"), "done-aaaa", "left-bbbb", "half-cccc")
 
-	// The first call finds the command, the second one gets the options of this command.
-	const options = `_arguments() { [[ $1 == -C ]] && return 1; print -l -- "$@" }; CURRENT=$2; words=(${=3}); source "$1"`
-	for _, test := range []struct {
-		current, line string // the position of the cursor, where 1 is the command or the URL
-		want          bool
-	}{
-		{"2", sample, true}, {"4", sample + " --port 3000", true},
-		{"2", "open", false}, {"3", "open done-aaaa", true}, {"5", "open done-aaaa --port 3000", true},
-		{"2", "reopen", false}, {"3", "reopen done-aaaa", true},
-		{"3", "open --browser", false}, {"4", "open --browser firefox", false},
+	// The words before the cursor. The last word is empty, as after a space.
+	const options = `_arguments() { print -r -- "words: $words[1,CURRENT-1]"; print -l -- "$@" }; words=(clonejail ${=2} ""); CURRENT=$#words; source "$1"`
+	for _, test := range []struct{ line, words, options, next string }{
+		{"", "", "--port --browser", "_clonejail_commands"},
+		{"--browser firefox", "", "--port", "_clonejail_commands"},
+		{"--port 3000 --browser firefox", "", "", "_clonejail_commands"},
+		{"--browser", " --browser", "--port --browser", "_clonejail_commands"},
+		{"--port 3000 --browser", " --browser", "--browser", "_clonejail_commands"},
+		{sample, " " + sample, "--port --browser", ""},
+		{sample + " --port 3000", " " + sample, "--browser", ""},
+		{"--port 3000 " + sample + " --browser", " " + sample + " --browser", "--browser", ""},
+		{"open", " open", "--port --browser", "_clonejail_sessions saved interrupted"},
+		{"--port 3000 open --browser firefox", " open", "", "_clonejail_sessions saved interrupted"},
+		{"open --browser", " open --browser", "--port --browser", "_clonejail_sessions saved interrupted"},
+		{"reopen --port 3000 done-aaaa", " reopen done-aaaa", "--browser", "_clonejail_sessions saved interrupted"},
+		{"purge", " purge", "", "_clonejail_sessions saved interrupted incomplete"},
 	} {
-		out := shell(t, "zsh", "-fc", options, "zsh", file, test.current, test.line)
-		port, browser := strings.Contains(out, "--port["), strings.Contains(out, "--browser[Browser of the editor]:browser:("+browserNames()+")\n")
-		if port != test.want || browser != test.want || strings.Contains(out, "--browser") != test.want {
-			t.Errorf("%s at %s: %q", test.line, test.current, out)
+		out := shell(t, "zsh", "-fc", options, "zsh", file, test.line)
+		var found []string
+		for _, option := range []string{"--port[Port of the application]:port: \n", "--browser[Browser of the editor]:browser:(" + browserNames() + ")\n"} {
+			if strings.Contains(out, option) {
+				name, _, _ := strings.Cut(option, "[")
+				found = append(found, name)
+			}
 		}
-		if !strings.HasPrefix(test.line, sample) && !strings.Contains(out, "_clonejail_sessions") {
-			t.Errorf("%s offers no sessions: %q", test.line, out)
+		if got := strings.Join(found, " "); got != test.options || !strings.Contains(out, "words: clonejail"+test.words+"\n") {
+			t.Errorf("%s: options %q in %q", test.line, got, out)
+		}
+		if test.next != "" && !strings.Contains(out, ": "+test.next+"\n") || test.next == "" && strings.Contains(out, "_clonejail_") {
+			t.Errorf("%s: want %q in %q", test.line, test.next, out)
 		}
 	}
-	if out := shell(t, "zsh", "-fc", options, "zsh", file, "2", "purge"); !strings.Contains(out, "--all") || strings.Contains(out, "--browser") {
-		t.Error(out)
+	// The program refuses options for these commands
+	for _, line := range []string{"list", "--port 3000 purge", "--browser firefox list", "list --browser", "--version"} {
+		if out := shell(t, "zsh", "-fc", options, "zsh", file, line); out != "" {
+			t.Errorf("%s: %q", line, out)
+		}
+	}
+	const commands = `_arguments() { _clonejail_commands }; _describe() { print -l -- ${(P)argv[-1]} }; words=(clonejail ${=2} ""); CURRENT=$#words; source "$1"`
+	for line, want := range map[string]bool{"": true, "--port 3000": false} {
+		if out := shell(t, "zsh", "-fc", commands, "zsh", file, line); !strings.Contains(out, "open:") || strings.Contains(out, "list:") != want || strings.Contains(out, "purge:") != want {
+			t.Errorf("%q: %q", line, out)
+		}
 	}
 }
 
@@ -110,7 +131,7 @@ func TestFishCompletion(t *testing.T) {
 			t.Errorf("%s: %q", line, out)
 		}
 	}
-	for _, start := range []string{"clonejail https://example.com/o/x", "clonejail open done-aaaa", "clonejail reopen done-aaaa"} {
+	for _, start := range []string{"clonejail", "clonejail open", "clonejail https://example.com/o/x", "clonejail open done-aaaa", "clonejail reopen done-aaaa"} {
 		for _, test := range []struct{ typed, want string }{
 			{" --", "--browser --port"},
 			{" --port 3000 --", "--browser"},
@@ -121,6 +142,7 @@ func TestFishCompletion(t *testing.T) {
 			{" --port ", ""},
 			{" --browser=fire", ""},
 			{" --port 3000 --browser=fi", ""},
+			{" --browser firefox --browser ", ""},
 		} {
 			var got []string
 			for _, line := range strings.Split(strings.TrimSpace(complete(start+test.typed)), "\n") {
@@ -132,13 +154,14 @@ func TestFishCompletion(t *testing.T) {
 			}
 		}
 	}
-	for _, line := range []string{"clonejail open --browser ", "clonejail open --port --"} {
-		if out := complete(line); out != "" {
-			t.Errorf("%s: %q", line, out)
-		}
+	offered(t, complete("clonejail --port 3000 open --browser firefox "), "done-aaaa", "left-bbbb")
+	offered(t, complete("clonejail --port 3000 open done-aaaa "))
+	// The program refuses options for the other commands
+	if out := complete("clonejail --port 3000 "); !strings.HasPrefix(out, "open\t") || strings.Count(out, "\n") != 1 {
+		t.Errorf("%q", out)
 	}
-	for _, line := range []string{"clonejail purge done-aaaa --", "clonejail open --", "clonejail list --"} {
-		if out := complete(line); strings.Contains(out, "--browser") {
+	for _, line := range []string{"clonejail purge done-aaaa --", "clonejail list --", "clonejail list --browser ", "clonejail --port 3000 purge ", "clonejail --version --"} {
+		if out := complete(line); out != "" {
 			t.Errorf("%s: %q", line, out)
 		}
 	}

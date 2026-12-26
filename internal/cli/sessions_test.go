@@ -301,7 +301,7 @@ func TestOpen(t *testing.T) {
 	f := setup(t, "")
 	s := f.seed(t, sample, "R", "work")
 	port := freePort(t)
-	c := f.working(t, "open", s.title()[:3], "--port", port, "--browser", "firefox")
+	c := f.working(t, "--port", port, "open", "--browser", "firefox", s.title()[:3])
 	if got := f.opened(t); !strings.HasPrefix(got, "-na Firefox ") {
 		t.Fatal(got)
 	}
