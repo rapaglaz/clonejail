@@ -316,7 +316,12 @@ func (e entry) refuse() error {
 }
 
 func (s session) list(ctx context.Context) error {
-	if err := s.available(ctx); err != nil {
+	check := s.available
+	if s.out.tty {
+		// The completions call list too, and the Tab key must not start a service.
+		check = s.ensureService
+	}
+	if err := check(ctx); err != nil {
 		return err
 	}
 	entries, err := s.entries(ctx)
@@ -339,7 +344,7 @@ func (s session) list(ctx context.Context) error {
 }
 
 func (s session) reopen(stop stops, name, port string) error {
-	if err := s.available(stop.first); err != nil {
+	if err := s.ensureService(stop.first); err != nil {
 		return err
 	}
 	chosen, err := s.pick(stop.first, name)
@@ -377,7 +382,7 @@ func (s session) reopen(stop stops, name, port string) error {
 
 // clean never deletes saved code.
 func (s session) clean(stop stops) error {
-	if err := s.available(stop.first); err != nil {
+	if err := s.ensureService(stop.first); err != nil {
 		return err
 	}
 	entries, err := s.entries(stop.first)
@@ -399,7 +404,7 @@ func (s session) clean(stop stops) error {
 
 // purge deletes saved code too, of one session or of all.
 func (s session) purge(stop stops, name string) error {
-	if err := s.available(stop.first); err != nil {
+	if err := s.ensureService(stop.first); err != nil {
 		return err
 	}
 	if name != allSessions {

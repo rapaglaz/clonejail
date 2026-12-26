@@ -148,3 +148,4 @@ Very long lines are cut. `NO_COLOR` turns the colours off. Output of programs th
 
 `mise run install` installs the completions for zsh and fish into `~/.local/share`. They work in a new terminal.
 For zsh, `~/.local/share/zsh/site-functions` must be in `fpath` before `compinit`. The completions offer the names of the sessions.
+They do not start the service of Apple container, so there are no names while it is stopped. `clonejail list` in a terminal starts it.
