@@ -33,9 +33,9 @@ func TestHelpColors(t *testing.T) {
 	for _, line := range []string{
 		bold + "Sessions" + reset,
 		bold + "Options for <https-url> and open" + reset,
-		"  " + cyan + "clonejail" + reset + " " + cyan + "open" + reset + " " + gray + "<name>" + reset + "     Open a saved session in a new VM",
-		"  " + cyan + "purge" + reset + " " + gray + "<name>" + reset + " | " + cyan + "--all" + reset + "      Delete one session or all of them with the code",
-		"  " + cyan + "--port" + reset + " " + gray + "N" + reset + "                  Port of the application (new session: 4200)",
+		"  " + cyan + "clonejail" + reset + " " + cyan + "open" + reset + " " + bold + "<name>" + reset + "     Open a saved session in a new VM",
+		"  " + cyan + "purge" + reset + " " + bold + "<name>" + reset + " | " + cyan + "--all" + reset + "      Delete one session or all of them with the code",
+		"  " + cyan + "--port" + reset + " " + bold + "N" + reset + "                  Port of the application (new session: 4200)",
 		"  clonejail open my-project --port 3000",
 		"Ctrl+C deletes the VM and asks about the code.",
 	} {
@@ -43,7 +43,7 @@ func TestHelpColors(t *testing.T) {
 			t.Errorf("no line %q in\n%s", line, colored)
 		}
 	}
-	if plain := strings.NewReplacer(cyan, "", bold, "", gray, "", reset, "").Replace(colored); plain != usage {
+	if plain := strings.NewReplacer(cyan, "", bold, "", reset, "").Replace(colored); plain != usage {
 		t.Errorf("the colours change the text: %q", plain)
 	}
 	t.Setenv("NO_COLOR", "1")

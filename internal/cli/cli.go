@@ -47,6 +47,7 @@ var (
 	validName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
 	// In the help, a line without a full stop is a heading, and two spaces end a command or an option.
+	// A | separates two alternatives and is not typed, so it is not a word and gets no style.
 	helpHeading     = regexp.MustCompile(`(?m)^\S.*[^.\n]$`)
 	helpSyntax      = regexp.MustCompile(`(?m)^  \S+(?: \S+)*  `)
 	helpWord        = regexp.MustCompile(`[^\s|]+`)
@@ -190,7 +191,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 func help(out *screen) string {
 	word := func(text string) string {
 		if helpPlaceholder.MatchString(text) {
-			return out.paint(gray, text)
+			return out.paint(bold, text)
 		}
 		return out.paint(cyan, text)
 	}

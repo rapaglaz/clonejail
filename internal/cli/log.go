@@ -12,9 +12,8 @@ import (
 )
 
 const (
-	// gray is a fixed shade, because many dark themes set bright black so close to the background that it is not readable.
 	red, yellow, green = "\x1b[31m", "\x1b[33m", "\x1b[32m"
-	cyan, gray, bold   = "\x1b[36m", "\x1b[38;5;247m", "\x1b[1m"
+	cyan, bold         = "\x1b[36m", "\x1b[1m"
 	reset              = "\x1b[0m"
 
 	lineLimit = 1000
