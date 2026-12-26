@@ -84,7 +84,7 @@ func (o *screen) done(format string, args ...any) { o.say(green, "✓", format, 
 func (o *screen) warn(format string, args ...any) { o.say(yellow, "!", format, args...) }
 func (o *screen) fail(format string, args ...any) { o.say(red, "✗", format, args...) }
 
-// result is for the outcome of a command. done only marks a step on the way there, so it has less colour.
+// result colours the whole line, so that the end of a session or of a removal stands out from the log of the VM.
 func (o *screen) result(format string, args ...any) {
 	fmt.Fprintln(o, o.paint(green, "✓ "+fmt.Sprintf(format, args...)))
 }

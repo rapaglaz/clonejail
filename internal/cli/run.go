@@ -306,13 +306,15 @@ func (s session) start(stop stops) error {
 // edit runs the VM without a network. From here only the answer "y" deletes the code.
 func (s session) edit(stop stops) error {
 	err := s.runVM(stop.first)
-	if stop.byCtrlC() && s.interactive() {
-		fmt.Fprintln(s.out) // the terminal writes ^C without the end of the line
-	}
 	if err != nil && stop.first.Err() != nil {
 		err = context.Cause(stop.first)
 	}
-	if failed := s.removeVMs(); failed != nil {
+	failed := s.removeVMs()
+	if stop.byCtrlC() && s.interactive() {
+		// The terminal writes ^C without the end of the line, also for a second one during the removal.
+		fmt.Fprintln(s.out)
+	}
+	if failed != nil {
 		return errors.Join(err, failed)
 	}
 	s.out.result("VM deleted")

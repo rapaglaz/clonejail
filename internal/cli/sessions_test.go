@@ -1118,7 +1118,7 @@ func TestVMStops(t *testing.T) {
 	f.status(t, s, saved)
 }
 
-// The messages for the user must differ from the log of the VM, and without colours the text stays the same.
+// It checks the colours and the empty lines around the messages, and that NO_COLOR gives the same text without colours.
 func TestMessages(t *testing.T) {
 	for _, test := range []struct{ name, noColor, answer, last string }{
 		{"code saved", "", "\n", "{green}✓ Code saved. Open it again with: {cyan}clonejail open NAME{reset}{reset}\n"},
@@ -1160,6 +1160,21 @@ func TestMessages(t *testing.T) {
 			}
 		})
 	}
+	// The terminal writes ^C also while the VM is being removed.
+	t.Run("second Ctrl+C", func(t *testing.T) {
+		f := setup(t, "hang-probe")
+		t.Setenv("NO_COLOR", "1")
+		c := f.console(t, sample, "--port", freePort(t))
+		f.wait(t, "waiting")
+		c.press(t, "\x03")
+		f.wait(t, "removing")
+		c.press(t, "\x03")
+		c.end(t)
+		text := strings.ReplaceAll(c.String(), "\r\n", "\n")
+		if strings.Count(text, "^C") != 2 || !strings.Contains(text, "\n✓ VM deleted\n✓ Code saved.") {
+			t.Errorf("want two ^C and the result in a line of its own: %q", text)
+		}
+	})
 }
 
 func TestLogOfSession(t *testing.T) {
