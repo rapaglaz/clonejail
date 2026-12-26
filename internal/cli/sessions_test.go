@@ -1113,7 +1113,7 @@ func TestDoctor(t *testing.T) {
 	for _, test := range []struct {
 		fault, want string
 		status      int
-	}{{"", "Image clonejail:", 0}, {"off", "container system start", 1}, {"absent", "clonejail update", 1}, {"no command", "not installed", 1}, {"old macOS", "macOS 26", 1}} {
+	}{{"", "✓ Image            clonejail:", 0}, {"off", "container system start", 1}, {"absent", "clonejail update", 1}, {"no command", "not installed", 1}, {"old macOS", "macOS 26", 1}} {
 		t.Run(test.fault, func(t *testing.T) {
 			f := setup(t, test.fault)
 			lost := f.seed(t, sample, "-", "work", "vm")
@@ -1132,8 +1132,16 @@ func TestDoctor(t *testing.T) {
 			if status != test.status || !strings.Contains(out, test.want) {
 				t.Fatal(status, out, msg)
 			}
-			if !regexp.MustCompile(`(?m)Browsers: .*\bfirefox-dev$`).MatchString(out) {
+			if !regexp.MustCompile(`(?m)^  [✓!] Browsers         .*\bfirefox-dev$`).MatchString(out) {
 				t.Error("browser not listed", out)
+			}
+			// The last line gives the answer, and it must agree with the status and the signs.
+			answer := "\n\nclonejail is ready.\n"
+			if test.status != 0 {
+				answer = "\n\nclonejail is not ready. Fix the lines with ✗ first.\n"
+			}
+			if !strings.HasPrefix(out, "Setup\n") || !strings.HasSuffix(out, answer) || strings.Contains(strings.TrimSuffix(out, answer), "✗") != (test.status != 0) {
+				t.Error("wrong answer", out)
 			}
 			if calls := f.get("calls"); changes.MatchString(calls) || test.fault == "" && calls == "" {
 				t.Fatal(calls)
@@ -1141,7 +1149,7 @@ func TestDoctor(t *testing.T) {
 			f.left(t, "work", "vm")
 			if test.fault == "" {
 				vm, volume := strings.Index(out, "container delete --force "+lost.name("vm")), strings.Index(out, "container volume delete "+lost.name("work"))
-				if vm < 0 || volume < vm || strings.Contains(out, left.name("work")) || !strings.Contains(out, left.title()+": interrupted") {
+				if vm < 0 || volume < vm || strings.Contains(out, left.name("work")) || !regexp.MustCompile(`(?m)^  ! `+left.title()+` +interrupted\n      Remove the leftovers with: clonejail clean$`).MatchString(out) {
 					t.Fatal(out)
 				}
 			}
