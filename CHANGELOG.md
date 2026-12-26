@@ -1,3 +1,15 @@
+## [0.4.0](https://github.com/rapaglaz/clonejail/compare/v0.3.0...v0.4.0) (2026-12-26)
+
+### Features
+
+* open the code of a GitHub pull request ([#20](https://github.com/rapaglaz/clonejail/issues/20)) ([12b0755](https://github.com/rapaglaz/clonejail/commit/12b075570622a66434792aae2f05984722335922))
+* open the editor in the default browser of macOS ([#22](https://github.com/rapaglaz/clonejail/issues/22)) ([4ce4401](https://github.com/rapaglaz/clonejail/commit/4ce440109b8a156bdff0472f243e3944c9c8b206))
+* skip the installation with --no-install ([#21](https://github.com/rapaglaz/clonejail/issues/21)) ([694d17f](https://github.com/rapaglaz/clonejail/commit/694d17fadd01ef2c0a636095b5ab8b168397bfc7))
+
+### Bug Fixes
+
+* remove gray text that dark themes hide ([#19](https://github.com/rapaglaz/clonejail/issues/19)) ([7c70187](https://github.com/rapaglaz/clonejail/commit/7c70187cfdac6ef5ed9fbe8322d4809336365362))
+
 ## [0.3.0](https://github.com/rapaglaz/clonejail/compare/v0.2.0...v0.3.0) (2026-12-26)
 
 ### Features
