@@ -401,7 +401,7 @@ func TestPullRequest(t *testing.T) {
 	f.status(t, f.seed(t, repo+"/pull/42", "R", "work"), saved)
 
 	// Another revision than the one in the link would be misleading, so such a link is refused.
-	f = setup(t, "off")
+	f = setup(t, "not-running")
 	for _, link := range []string{"/pull/42/commits/7044a8a", "/pull/42/files/7044a8a", "/pull/42/changes/a..b", "/pull/042", "/pull/0", "/pull/x", "/pull/42/x",
 		"/pull/42#issuecomment-1", "/pull/42/files#diff-1", "/pull/42/files?w=1"} {
 		if status, _, msg := run(repo + link); status != 2 || !strings.Contains(msg, "pull request") {

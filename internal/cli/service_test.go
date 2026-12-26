@@ -85,7 +85,7 @@ func TestServiceNotStarted(t *testing.T) {
 func TestServiceStartFails(t *testing.T) {
 	for _, test := range []struct{ fault, want string }{
 		{"start-fails", "not started completely: exit status 1"},
-		{"start-useless", "Apple container is not running"},
+		{"start-useless", "the service of Apple container is not registered"},
 		{"hang-start", "not started completely: stopped by signal: interrupt"},
 	} {
 		t.Run(test.fault, func(t *testing.T) {

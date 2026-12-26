@@ -21,8 +21,8 @@ import (
 
 const scripts = "/opt/clonejail/"
 
-// The first start can download a kernel and a base file system.
-const startLimit = 5 * time.Minute
+// The first start can download about 700 MB, mostly for the kernel.
+const startLimit = 20 * time.Minute
 
 // Tests shorten them.
 var (
@@ -111,9 +111,9 @@ func (s session) ask(ctx context.Context, question string) (string, bool) {
 	return "", false
 }
 
-var errStopped = errors.New("Apple container is not running")
+var errUnregistered = errors.New("the service of Apple container is not registered")
 
-// available only checks. It returns errStopped only when Apple container itself says that its service is not registered.
+// available only checks. It returns errUnregistered only when Apple container itself says so, never for an unclear answer.
 func (s session) available(ctx context.Context) error {
 	var out strings.Builder
 	err := s.container(ctx, short, &out, "system", "status", "--format", "json")
@@ -127,7 +127,7 @@ func (s session) available(ctx context.Context) error {
 	var answer struct{ Status string }
 	// A command that was stopped at its limit has the code -1.
 	if errors.As(err, &exit) && exit.ExitCode() == 1 && json.Unmarshal([]byte(out.String()), &answer) == nil && answer.Status == "unregistered" {
-		err = errStopped
+		err = errUnregistered
 	}
 	return fmt.Errorf("%w\nStart the service with: container system start", err)
 }
@@ -135,10 +135,10 @@ func (s session) available(ctx context.Context) error {
 // ensureService never stops the service again, because "system stop" also stops the containers of other programs.
 func (s session) ensureService(ctx context.Context) error {
 	err := s.available(ctx)
-	if !errors.Is(err, errStopped) {
+	if !errors.Is(err, errUnregistered) {
 		return err
 	}
-	fmt.Fprintln(s.out, "Starting Apple container")
+	fmt.Fprintln(s.out, "Starting Apple container. The first start can take several minutes, because it downloads a Linux kernel.")
 	// Without the option it asks about a missing kernel, but it gets no input. An existing kernel is kept.
 	if err := s.container(ctx, startLimit, io.Discard, "system", "start", "--enable-kernel-install"); err != nil {
 		if ctx.Err() != nil {

@@ -45,9 +45,10 @@ To run from the checkout without installation, use `mise run build` and `./dist/
 ~/.local/bin/clonejail https://github.com/octocat/Hello-World
 ```
 
-clonejail starts the service of Apple container if it is stopped, for example after a restart of the Mac. The first start can download
-a Linux kernel and a base file system for Apple container. The service keeps running after the session, because it needs very little memory
-and processor time without containers. To stop it yourself, use `container system stop`. This also stops the containers of other programs.
+clonejail starts the service of Apple container if it is stopped, for example after a restart of the Mac. The first start
+downloads about 700 MB for Apple container, a Linux kernel and a base file system, if they are missing.
+The service keeps running after the session, because it needs very little memory and processor time without containers.
+To stop it yourself, use `container system stop`. This also stops the containers of other programs.
 
 The examples below use `clonejail` without the path, so `~/.local/bin` must be in `PATH`.
 

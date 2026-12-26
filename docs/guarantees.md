@@ -106,6 +106,8 @@ no container, volume or state file.
 
 A crash of the Mac is not tested. SIGKILL, a left VM and a simulated failure of `Sync` stand for it.
 `TestUpdate` uses a fake build. The real build needs the consent of the owner to the license.
+A fake also replaces the start of the service. A test with the real one would have to stop the service first, and with it
+the containers of other programs.
 
 The program checks isolation at every start of the editor VM with the probe. It does not compare the full engine configuration
 or monitor later changes. The tests do not cover every private subnet, browser policies or isolation of cookies
