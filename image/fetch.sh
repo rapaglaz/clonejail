@@ -28,7 +28,7 @@ if [ "$install" = no ]; then
     exit 0
 fi
 
-# The code can be inspected without its dependencies, so only a failed clone ends with an error
+# The code can be inspected without its dependencies, so only missing code ends with an error
 attempt() {
     "$@" || echo "CLONEJAIL_SKIPPED the installation of the dependencies failed, only the code is complete"
 }
