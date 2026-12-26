@@ -39,7 +39,8 @@ Read docs/security.md and docs/guarantees.md first. A repository and its depende
 
 - Never accept the VS Code Server license for the owner or publish the image. CI must never build the image.
   Enter accepts the license, but only in a terminal.
-- Leave the Apple service alone. Preserve a builder that was running before the build.
+- Start the Apple service only when its status is `unregistered`, never from `doctor` or from `list` without a terminal.
+  Never stop it, because this also stops foreign containers. Preserve a builder that was running before the build.
 - All Apple commands go through session.container. Give each a limit and separate its process group from the terminal.
 - Check names, resource types, owners and roles. Confirm removals by listing. Failure of a list means unknown.
   Keep the volume until the removal of both containers is confirmed. Cleanup has its own deadline.

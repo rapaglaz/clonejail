@@ -3,10 +3,12 @@ package cli
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"os/signal"
 	"slices"
 	"strings"
@@ -18,6 +20,9 @@ import (
 )
 
 const scripts = "/opt/clonejail/"
+
+// The first start can download a kernel and a base file system.
+const startLimit = 5 * time.Minute
 
 // Tests shorten them.
 var (
@@ -106,14 +111,42 @@ func (s session) ask(ctx context.Context, question string) (string, bool) {
 	return "", false
 }
 
+var errStopped = errors.New("Apple container is not running")
+
+// available only checks. It returns errStopped only when Apple container itself says that its service is not registered.
 func (s session) available(ctx context.Context) error {
-	if err := s.container(ctx, short, io.Discard, "system", "status"); err != nil {
-		if ctx.Err() != nil {
-			return context.Cause(ctx)
-		}
-		return fmt.Errorf("%w\nStart the service with: container system start", err)
+	var out strings.Builder
+	err := s.container(ctx, short, &out, "system", "status", "--format", "json")
+	if err == nil {
+		return nil
 	}
-	return nil
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
+	var exit *exec.ExitError
+	var answer struct{ Status string }
+	// A command that was stopped at its limit has the code -1.
+	if errors.As(err, &exit) && exit.ExitCode() == 1 && json.Unmarshal([]byte(out.String()), &answer) == nil && answer.Status == "unregistered" {
+		err = errStopped
+	}
+	return fmt.Errorf("%w\nStart the service with: container system start", err)
+}
+
+// ensureService never stops the service again, because "system stop" also stops the containers of other programs.
+func (s session) ensureService(ctx context.Context) error {
+	err := s.available(ctx)
+	if !errors.Is(err, errStopped) {
+		return err
+	}
+	fmt.Fprintln(s.out, "Starting Apple container")
+	// Without the option it asks about a missing kernel, but it gets no input. An existing kernel is kept.
+	if err := s.container(ctx, startLimit, io.Discard, "system", "start", "--enable-kernel-install"); err != nil {
+		if ctx.Err() != nil {
+			err = context.Cause(ctx)
+		}
+		return fmt.Errorf("Apple container was not started completely: %w\nComplete it with: container system start", err)
+	}
+	return s.available(ctx)
 }
 
 // hasImage reads a list, because "image inspect" gives the same status for a missing image and for other errors.
@@ -184,7 +217,7 @@ func (s session) build(ctx context.Context, options ...string) error {
 
 // update keeps the tag, so the current image stays in use until the new one is complete.
 func (s session) update(ctx context.Context) error {
-	if err := s.available(ctx); err != nil {
+	if err := s.ensureService(ctx); err != nil {
 		return err
 	}
 	err := s.license(ctx)
@@ -233,7 +266,7 @@ func (s session) download(ctx context.Context) error {
 
 // start downloads the code of a new session. Until the state file says ready, a failure deletes everything.
 func (s session) start(stop stops) error {
-	if err := s.available(stop.first); err != nil {
+	if err := s.ensureService(stop.first); err != nil {
 		return err
 	}
 	found, err := s.hasImage(stop.first)

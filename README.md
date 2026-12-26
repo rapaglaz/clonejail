@@ -42,11 +42,13 @@ To run from the checkout without installation, use `mise run build` and `./dist/
 ## Run
 
 ```sh
-container system start
 ~/.local/bin/clonejail https://github.com/octocat/Hello-World
 ```
 
-Start the service only if it is stopped. clonejail leaves the service running.
+clonejail starts the service of Apple container if it is stopped, for example after a restart of the Mac. The first start can download
+a Linux kernel and a base file system for Apple container. The service keeps running after the session, because it needs very little memory
+and processor time without containers. To stop it yourself, use `container system stop`. This also stops the containers of other programs.
+
 The examples below use `clonejail` without the path, so `~/.local/bin` must be in `PATH`.
 
 Before each image build, read the [VS Code Server license](https://code.visualstudio.com/license/server).

@@ -13,7 +13,10 @@ of the installed Apple container and the local image. CI runs only the first gro
 | `--no-install` with a URL | The download gets the option | `TestNoInstall` |
 | The download takes too long | Delete it. The message names `--no-install`, unless it was used | `TestDownloadTimeout` |
 | A session of a pull request | The label keeps the link without the tab. The download gets the repository and the number | `TestPullRequest`, `TestTitle` |
-| Service unavailable | Give the start command and leave the service alone | `TestArguments` |
+| The service is stopped | Start it once, check it again and continue. A running service is not started again | `TestServiceStart` |
+| The service is stopped, and `doctor` or `list` without a terminal is used, for example by the completions | Give the start command and leave the service alone | `TestServiceNotStarted` |
+| The service does not answer, or its state is not clear | An error with the start command, no start | `TestServiceNotStarted`, `TestArguments` |
+| The start of the service fails, is interrupted or has no effect | An error with the start command. No volume and no download | `TestServiceStartFails` |
 | License refused, Ctrl+C, end of input or no terminal | No image build, volume creation or download | `TestLicenseRefused`, `TestUpdate` |
 | A question that is not visible, because the output goes to a file, to `/dev/null` or fails | No answer counts, nothing is deleted or built | `TestInvisibleQuestion`, `TestAnswer`, `TestLicenseNotShown` |
 | An answer without the end of the line or with more than 100 characters | It does not count, also when it starts with `y` | `TestAnswer` |

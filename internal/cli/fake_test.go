@@ -105,10 +105,30 @@ func fake(dir string, args []string) int {
 		return 0
 	}
 	switch {
-	case call == "system status":
+	case call == "system status --format json":
 		pause("status")
-		if fault == "off" {
+		switch {
+		case fault == "not-running":
+			fmt.Println(`{"status":"not running"}`)
 			return 1
+		case fault == "no-json":
+			fmt.Println("apiserver is not running and not registered with launchd")
+			return 1
+		case fault == "other-code":
+			fmt.Println(`{"status":"unregistered"}`)
+			return 2
+		case slices.Contains([]string{"off", "start-fails", "start-useless", "hang-start"}, fault) && read("started") == "":
+			fmt.Println(`{"status":"unregistered"}`)
+			return 1
+		}
+		fmt.Println(`{"status":"running"}`)
+	case call == "system start --enable-kernel-install":
+		pause("start")
+		if fault == "start-fails" {
+			return 1
+		}
+		if fault != "start-useless" {
+			write("started", "yes")
 		}
 	case call == "image list --quiet":
 		pause("image")
@@ -352,7 +372,7 @@ func (f fixture) wait(t *testing.T, file string) string {
 }
 
 func TestArguments(t *testing.T) {
-	f := setup(t, "off")
+	f := setup(t, "not-running")
 	for _, args := range [][]string{{"http://example.com/x"}, {"https://user:pass@example.com/x"}, {"https://example.com/x?token=abc"}, {"https://example.com/x#abc"}, {"https://github.com/o x/y/pull/42"}, {"https://github.com/o/y?x/pull/42"}, {sample, "--port"}, {sample, "--port", "65536"}, {sample, "--port", "0"}, {sample, "--port", "1023"}, {sample, "--port", "x"}, {sample, "--ssh"}, {sample, "--browser"}, {sample, "--browser", "safari"}, {sample, "--browser", "none", "--browser", "none"}, {sample, "--port", "3000", "--port", "3000"}, {sample, "--no-install", "--no-install"}, {sample, "--no-install", "yes"}} {
 		if status, _, _ := run(args...); status != 2 {
 			t.Errorf("accepted %q", args)
@@ -361,7 +381,7 @@ func TestArguments(t *testing.T) {
 	if f.get("calls") != "" {
 		t.Fatal("engine called for invalid arguments")
 	}
-	if status, _, msg := run(sample); status != 1 || !strings.Contains(msg, "container system start") || f.get("calls") != "system status\n" {
+	if status, _, msg := run(sample); status != 1 || !strings.Contains(msg, "container system start") || f.get("calls") != "system status --format json\n" {
 		t.Fatal(status, msg, f.get("calls"))
 	}
 }

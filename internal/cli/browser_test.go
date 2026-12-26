@@ -189,7 +189,7 @@ func TestDefaultBrowser(t *testing.T) {
 		}
 	})
 	t.Run("wrong variable", func(t *testing.T) {
-		f := setup(t, "off") // an accepted value fails at once instead of starting a session
+		f := setup(t, "not-running") // an accepted value fails at once instead of starting a session
 		t.Setenv(browserVariable, "Firefox")
 		for _, args := range [][]string{{sample}, {"open", "x"}, {"reopen", "x"}} {
 			if status, _, msg := run(args...); status != 2 || !strings.Contains(msg, `Invalid browser in CLONEJAIL_BROWSER: "Firefox"`) {
