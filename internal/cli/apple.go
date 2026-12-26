@@ -17,6 +17,7 @@ import (
 type session struct {
 	owner, token string
 	url, port    string
+	noInstall    bool   // only for a download, it is not saved
 	state        string // directory of the state files
 	browser      browser
 	in           io.Reader

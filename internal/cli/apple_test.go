@@ -137,6 +137,14 @@ cmp bun/bun.lock bun-locked/bun.lock
 test -f pnpm/.pnpmfile.mjs
 echo 'pnpm skipped the hook file'
 echo 'bun created a flat node_modules'
+# The same fixture as in the npm run above, which created a lockfile.
+export manager=npm
+/opt/clonejail/fetch.sh --no-install https://example.com/o/fixture >/tmp/fetch.log 2>&1
+grep -q '^CLONEJAIL_SKIPPED --no-install' /tmp/fetch.log
+test -f repo/package.json
+test ! -e repo/package-lock.json
+rm -rf repo
+echo 'installation skipped on request'
 # A failed installation keeps the code, a failed clone is an error.
 cat >/tmp/tools/git <<'GIT'
 #!/bin/sh
@@ -200,7 +208,7 @@ exec /opt/clonejail/guard.sh sh -ec "$2" sh "$1"`
 		"registry accessible, Mac blocked", "documentation ranges blocked",
 		"npm skipped postinstall", "pnpm skipped postinstall", "pnpm skipped the hook file",
 		"bun skipped postinstall", "bun-locked skipped postinstall", "bun-legacy skipped postinstall",
-		"bun created a flat node_modules",
+		"bun created a flat node_modules", "installation skipped on request",
 		"code kept after a failed installation", "missing pull request refused",
 	} {
 		if !strings.Contains(out, want) {

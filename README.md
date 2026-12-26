@@ -84,6 +84,18 @@ Add `--force` if `devEngines` in `package.json` requires Bun.
 If the installation fails, for example because of a private package, the code is kept and a line with `CLONEJAIL_SKIPPED`
 is printed. `open` does not repeat the installation. Download the repository again when the cause is gone.
 
+To read the code without its dependencies, skip the installation. Then only Git reads the hostile files while the VM has a network,
+and a big project is ready sooner:
+
+```sh
+clonejail https://github.com/owner/project --no-install
+```
+
+The dependencies cannot be added to this session later, because the editor VM has no network. Download the repository again without the option.
+
+The clone contains all branches and tags, so `git switch develop` or `git switch --detach v2.4.0` works in the offline editor.
+`node_modules` still belongs to the revision that was downloaded.
+
 ```sh
 clonejail https://github.com/owner/project --port 3000
 ```
@@ -106,7 +118,7 @@ clonejail open my-project --browser none
 | `firefox-dev` | Firefox Developer Edition |
 | `none` | No browser. Open the printed link yourself in a private window |
 
-The choice is valid for one run and is not saved in the session. `--browser` and `--port` can be before or after the URL or the name.
+The choice is valid for one run and is not saved in the session. The options can be before or after the URL or the name.
 If the browser is not installed, clonejail prints a warning and the session continues. Use the printed link then.
 Safari is not supported, because it has no documented option for a private window.
 
@@ -114,7 +126,7 @@ Safari is not supported, because it has no documented option for a private windo
 
 | Command | Effect |
 | --- | --- |
-| `clonejail <url> [--port N] [--browser NAME]` | Download a repository or a GitHub pull request into a new session, for example `hello-world-k3fq` or `hello-world-pr-42-k3fq` |
+| `clonejail <url> [--port N] [--browser NAME] [--no-install]` | Download a repository or a GitHub pull request into a new session, for example `hello-world-k3fq` or `hello-world-pr-42-k3fq` |
 | `clonejail open <name> [--port N] [--browser NAME]` | Open the saved code in a new VM. `reopen` is the same command |
 | `clonejail list` | Show the name, state, port and URL of all sessions. `ls` is the same command |
 | `clonejail clean` | Show leftovers, ask once and remove them. Saved code is kept |
@@ -192,6 +204,7 @@ the local image, the tools in it and other processes of your account.
 - A vulnerability in the hypervisor, VM kernel, container runtime, image or browser can break isolation.
   The program makes no guarantee about seccomp or no-new-privileges in the editor VM.
 - Git, npm, pnpm and Bun parse hostile files with public network access. The firewall does not block public services.
+  With `--no-install` only Git does.
 - The startup probe cannot detect later changes. There is no independent comparison of the full VM configuration.
 - The browser runs on the Mac and has network access. Pages can send data out or try to reach local services.
   Private windows of one browser can share cookies, including cookies for different ports on 127.0.0.1.

@@ -9,6 +9,9 @@ of the installed Apple container and the local image. CI runs only the first gro
 | --- | --- | --- |
 | Unsupported option, engine, URL with credentials, invalid port or browser, an option without a value or given twice | Refuse before calling the engine | `TestWrongArguments`, `TestArguments` |
 | A link to one commit, a range or a comment of a pull request, or with a query | Refuse before calling the engine and name the supported link. The session could show another revision | `TestPullRequest` |
+| `--no-install` with a command that downloads nothing, for example `open` | Refuse before calling the engine | `TestWrongArguments` |
+| `--no-install` with a URL | The download gets the option | `TestNoInstall` |
+| The download takes too long | Delete it. The message names `--no-install`, unless it was used | `TestDownloadTimeout` |
 | A session of a pull request | The label keeps the link without the tab. The download gets the repository and the number | `TestPullRequest`, `TestTitle` |
 | Service unavailable | Give the start command and leave the service alone | `TestArguments` |
 | License refused, Ctrl+C, end of input or no terminal | No image build, volume creation or download | `TestLicenseRefused`, `TestUpdate` |
@@ -17,7 +20,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 | Messages cannot be shown during cleanup, for example after the window is closed | The VM is removed anyway | `TestCleanupWithoutScreen` |
 | The check of the image fails or is interrupted | An error, never "missing". No license question and no build | `TestImageUnknown` |
 | The port is in use on the Mac, also on all addresses or only on IPv6 | Take another port. The other program keeps its address | `TestBusyPort` |
-| Completion offers a session in use or in an unknown state, or not all browsers | Offer only names that the command accepts, and each browser | `TestZshCompletion`, `TestFishCompletion`, `TestListColumns` |
+| Completion offers a session in use or in an unknown state, an option that the command refuses, or not all browsers | Offer only names and options that the command accepts, and each browser | `TestZshCompletion`, `TestFishCompletion`, `TestListColumns` |
 | Builder already running | Leave it running. Clean up a new builder also after a build failure. A failed cleanup is a warning and does not change the result of the build | `TestBuilder`, `TestUpdate` |
 | Terminal control characters from the VM | Remove control characters except tabs and newlines | `TestTerminal`, `TestFailures` |
 | Missing ownership, a different role or a foreign resource | Refuse use or removal | `TestFailures` |
@@ -66,6 +69,7 @@ Each manager must create its lockfile without creating the postinstall marker. p
 Bun must install a local dependency with only one of `packageManager`, `bun.lock` or `bun.lockb`. It must leave the
 existing lockfile unchanged, ignore the setting in `.env` that skips installation and never run the scanner from `bunfig.toml`.
 It must create a flat `node_modules` in a workspace whose `bunfig.toml` asks for the isolated linker.
+With `--no-install` the project that got a lockfile from npm before must stay without one.
 A damaged lockfile, including `bun.lockb`, must keep the code. A failed clone must be an error, and so must a pull request that cannot be fetched or checked out after the clone.
 
 In a separate offline VM, running each postinstall script explicitly must create its marker. Without the protection,

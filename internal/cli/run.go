@@ -19,7 +19,11 @@ import (
 
 const scripts = "/opt/clonejail/"
 
-var probeLimit = time.Minute // tests shorten it
+// Tests shorten them.
+var (
+	probeLimit    = time.Minute
+	downloadLimit = 20 * time.Minute
+)
 
 func imageTag() string {
 	h := sha256.New()
@@ -203,12 +207,20 @@ func (s session) download(ctx context.Context) error {
 	if err := s.container(ctx, short, io.Discard, slices.Concat([]string{"volume", "create", "-s", "20G"}, s.labels("work"), []string{s.name("work")})...); err != nil {
 		return err
 	}
-	fetch := []string{scripts + "fetch.sh", s.url}
-	if repo, number := source(s.url); number != "" {
-		fetch = []string{scripts + "fetch.sh", repo, number}
+	fetch := []string{scripts + "fetch.sh"}
+	if s.noInstall {
+		fetch = append(fetch, "--no-install")
 	}
-	if err := s.launch(ctx, "fetch", 20*time.Minute, &vmLog{out: s.out}, append([]string{"--user", "root", "--cap-add", "CHOWN", "--cap-add", "NET_ADMIN", "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "SETPCAP",
-		"--entrypoint", scripts + "guard.sh", imageTag()}, fetch...)...); err != nil {
+	repo, number := source(s.url)
+	if fetch = append(fetch, repo); number != "" {
+		fetch = append(fetch, number)
+	}
+	err := s.launch(ctx, "fetch", downloadLimit, &vmLog{out: s.out}, append([]string{"--user", "root", "--cap-add", "CHOWN", "--cap-add", "NET_ADMIN", "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "SETPCAP",
+		"--entrypoint", scripts + "guard.sh", imageTag()}, fetch...)...)
+	if errors.Is(err, context.DeadlineExceeded) && !s.noInstall {
+		return fmt.Errorf("%w\nIf the installation of the dependencies takes too long, skip it with: --no-install", err)
+	}
+	if err != nil {
 		return err
 	}
 	return s.remove(ctx, "fetch")
