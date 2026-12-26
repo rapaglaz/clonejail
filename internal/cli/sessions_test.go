@@ -859,6 +859,37 @@ func TestImageUnknown(t *testing.T) {
 	}
 }
 
+// An interrupted question proves nothing, so the service must not look stopped.
+func TestServiceUnknown(t *testing.T) {
+	for _, test := range []struct{ fault, system, waits, command, want string }{
+		{"hang-status", "", "waiting", "list", "stopped by signal: interrupt"},
+		{"hang-status", "", "waiting", sample, "stopped by signal: interrupt"},
+		{"hang-status", "", "waiting", "doctor", "Stopped, the check is not complete."},
+		{"", "hang", "asked", "doctor", "Stopped, the check is not complete."},
+	} {
+		t.Run(test.command+" "+test.waits, func(t *testing.T) {
+			f := setup(t, test.fault)
+			t.Setenv("CJ_DEFAULT_BROWSER", test.system)
+			c := f.console(t, test.command)
+			f.wait(t, test.waits)
+			c.press(t, "\x03")
+			status, out := c.end(t), c.String()
+			if status != 1 || !strings.Contains(out, test.want) {
+				t.Errorf("status %d, want %q in %s", status, test.want, out)
+			}
+			for _, wrong := range []string{"system start", "not running", "is ready", "not ready"} {
+				if strings.Contains(out, wrong) {
+					t.Errorf("%q after Ctrl+C in %s", wrong, out)
+				}
+			}
+			// Doctor asks macOS before the service, so its answer about the browser would be wrong too.
+			if test.waits == "asked" && strings.Contains(out, "Browsers") {
+				t.Error("a browser without the answer of macOS", out)
+			}
+		})
+	}
+}
+
 func TestClean(t *testing.T) {
 	f := setup(t, "")
 	keep := f.seed(t, sample, "R", "work")
