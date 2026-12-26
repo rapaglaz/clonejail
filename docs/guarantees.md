@@ -114,4 +114,3 @@ or monitor later changes. The tests do not cover every private subnet, browser p
 between private windows. A browser uses its existing private session.
 
 The tests check only the arguments for the browser, because a fake replaces the launcher. They do not prove that the window is private.
-The arguments for Firefox Developer Edition have never been tried with the real browser.
