@@ -91,6 +91,11 @@ func fake(dir string, args []string) int {
 	last := args[len(args)-1]
 	if filepath.Base(os.Args[0]) == "open" {
 		write("opened", last)
+		// Like for osascript: the race after Ctrl+C is too rare for a test, so its cause is checked.
+		if syscall.Getpgrp() != os.Getpid() {
+			write("unexpected", "open in the process group of the terminal")
+		}
+		pause("open")
 		if fault == "no-browser" {
 			return 1
 		}

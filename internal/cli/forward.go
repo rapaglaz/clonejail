@@ -97,9 +97,9 @@ func (s session) serve(ctx context.Context) error {
 			return nil // the session ends, so no browser was chosen
 		}
 		if !ok && system != "" {
-			s.out.warn("%s is not supported, so the editor opens in %s. Choose another one with --browser or %s.", system, b.app, browserVariable)
+			s.out.warn("%s is not supported, so clonejail uses %s. Choose another one with --browser or %s.", system, b.app, browserVariable)
 		} else if !ok {
-			s.out.warn("The default browser of macOS is unknown, so the editor opens in %s.", b.app)
+			s.out.warn("The default browser of macOS is unknown, so clonejail uses %s.", b.app)
 		}
 		s.browser = b
 	}
@@ -126,7 +126,10 @@ func (s session) serve(ctx context.Context) error {
 	go server.Serve(l)
 	defer server.Close()
 	defer time.AfterFunc(30*time.Second, func() { server.Close() }).Stop()
-	if err := exec.CommandContext(ctx, "open", s.browser.args("http://"+l.Addr().String()+path)...).Run(); err != nil {
+	opener := exec.CommandContext(ctx, "open", s.browser.args("http://"+l.Addr().String()+path)...)
+	// Ctrl+C must reach only clonejail. Otherwise "open" can fail before the session knows that it ends.
+	opener.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := opener.Run(); err != nil && ctx.Err() == nil {
 		s.out.warn("Cannot open %s. Use the link in a private window.", s.browser.app)
 	}
 	return s.watch(ctx)

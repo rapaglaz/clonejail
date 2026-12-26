@@ -92,6 +92,16 @@ func TestBrowser(t *testing.T) {
 		f.status(t, f.current(sample), active)
 		f.keep(t, c)
 	})
+	t.Run("Ctrl+C while it starts", func(t *testing.T) {
+		f := setup(t, "hang-open")
+		c := f.console(t, sample, "--port", port)
+		f.editor(t)
+		f.wait(t, "waiting")
+		f.keep(t, c)
+		if out := c.String(); strings.Contains(out, "Cannot open") {
+			t.Error("the stopped session blames the browser", out)
+		}
+	})
 	// TestOpen starts with a volume that exists. Only a new session writes the labels of the volume, where a choice could be saved.
 	t.Run("not saved", func(t *testing.T) {
 		f := setup(t, "")
@@ -119,8 +129,8 @@ func TestDefaultBrowser(t *testing.T) {
 	}{
 		{"macOS", "", "/Applications/Firefox.app", nil, firefox, "", true},
 		{"macOS in another directory", "", "/Users/x/Applications/Google Chrome Beta.app", nil, "-na Google Chrome Beta --args --incognito --new-window", "", true},
-		{"unsupported", "", "/System/Applications/Safari.app", nil, chrome, "Safari is not supported, so the editor opens in Google Chrome", true},
-		{"unknown", "", "", nil, chrome, "The default browser of macOS is unknown", true},
+		{"unsupported", "", "/System/Applications/Safari.app", nil, chrome, "Safari is not supported, so clonejail uses Google Chrome.", true},
+		{"unknown", "", "", nil, chrome, "The default browser of macOS is unknown, so clonejail uses Google Chrome.", true},
 		{"variable", "firefox", "/Applications/Google Chrome.app", nil, firefox, "", false},
 		{"option", "firefox", "/Applications/Firefox.app", []string{"--browser", "chrome"}, chrome, "", false},
 		{"option and a wrong variable", "safari", "/Applications/Firefox.app", []string{"--browser", "chrome"}, chrome, "", false},
@@ -134,7 +144,7 @@ func TestDefaultBrowser(t *testing.T) {
 				t.Errorf("got %q, want %q", got, test.want)
 			}
 			out := c.String()
-			if !strings.Contains(out, test.message) || test.message == "" && strings.Contains(out, "the editor opens in") {
+			if !strings.Contains(out, test.message) || test.message == "" && strings.Contains(out, "so clonejail uses") {
 				t.Errorf("want the message %q in %s", test.message, out)
 			}
 			if (f.get("asked") != "") != test.asked {
@@ -143,6 +153,16 @@ func TestDefaultBrowser(t *testing.T) {
 			f.keep(t, c)
 		})
 	}
+	t.Run("unsupported and no Chrome", func(t *testing.T) {
+		f := setup(t, "no-browser")
+		t.Setenv("CJ_DEFAULT_BROWSER", "/System/Applications/Safari.app")
+		c := f.working(t, sample, "--port", freePort(t))
+		c.expect(t, "Cannot open Google Chrome")
+		if out := c.String(); !strings.Contains(out, "Safari is not supported") || strings.Contains(out, "opens in") {
+			t.Error("the first message promises what the second one denies", out)
+		}
+		f.keep(t, c)
+	})
 	t.Run("none", func(t *testing.T) {
 		f := setup(t, "")
 		t.Setenv(browserVariable, "none")
@@ -162,7 +182,7 @@ func TestDefaultBrowser(t *testing.T) {
 		f.editor(t)
 		f.wait(t, "asked")
 		f.keep(t, c)
-		if out := c.String(); f.get("opened") != "" || strings.Contains(out, "the editor opens in") || strings.Contains(out, "Cannot open") {
+		if out := c.String(); f.get("opened") != "" || strings.Contains(out, "so clonejail uses") || strings.Contains(out, "Cannot open") {
 			t.Error("the stopped session still chose a browser", out)
 		}
 	})
@@ -225,6 +245,18 @@ func TestDoctorBrowser(t *testing.T) {
 			t.Errorf("%q, %q: status %d, want %s in\n%s", test.variable, test.system, status, test.want, out)
 		}
 	}
+	// macOS can still open it from another directory, so doctor must not call it missing.
+	t.Run("in another directory", func(t *testing.T) {
+		if _, err := os.Stat(developer); err == nil {
+			t.Skip("Firefox Developer Edition is in /Applications")
+		}
+		setup(t, "")
+		t.Setenv(browserVariable, "firefox-dev")
+		const want = "Firefox Developer Edition was not found in /Applications or ~/Applications, but it would be used (CLONEJAIL_BROWSER)."
+		if status, out, _ := run("doctor"); status != 0 || !strings.Contains(out, want) || strings.Contains(out, "not installed") {
+			t.Errorf("status %d, want %q in\n%s", status, want, out)
+		}
+	})
 }
 
 // watched waits for the next check of the VM. It comes after the step that opens a browser, so a test does not look too early.
