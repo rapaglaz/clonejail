@@ -92,6 +92,16 @@ func TestBrowser(t *testing.T) {
 		f.status(t, f.current(sample), active)
 		f.keep(t, c)
 	})
+	t.Run("Ctrl+C while it starts", func(t *testing.T) {
+		f := setup(t, "hang-open")
+		c := f.console(t, sample, "--port", port)
+		f.editor(t)
+		f.wait(t, "waiting")
+		f.keep(t, c)
+		if out := c.String(); strings.Contains(out, "Cannot open") {
+			t.Error("the stopped session blames the browser", out)
+		}
+	})
 	// TestOpen starts with a volume that exists. Only a new session writes the labels of the volume, where a choice could be saved.
 	t.Run("not saved", func(t *testing.T) {
 		f := setup(t, "")
