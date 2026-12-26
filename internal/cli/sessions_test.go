@@ -877,12 +877,12 @@ func TestServiceUnknown(t *testing.T) {
 			if status != 1 || !strings.Contains(out, test.want) {
 				t.Errorf("status %d, want %q in %s", status, test.want, out)
 			}
-			// Doctor asks macOS before the service, so its answer about the browser would be wrong too.
 			for _, wrong := range []string{"system start", "not running", "is ready", "not ready"} {
 				if strings.Contains(out, wrong) {
 					t.Errorf("%q after Ctrl+C in %s", wrong, out)
 				}
 			}
+			// Doctor asks macOS before the service, so its answer about the browser would be wrong too.
 			if test.waits == "asked" && strings.Contains(out, "Browsers") {
 				t.Error("a browser without the answer of macOS", out)
 			}
