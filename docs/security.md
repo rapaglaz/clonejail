@@ -1,0 +1,53 @@
+# Security
+
+## Security model
+
+Report a vulnerability as described in [SECURITY.md](../SECURITY.md).
+
+Treat the repository, its dependencies and configuration as hostile. Trust the Mac, Apple container,
+the local image, the tools in it and other processes of your account.
+
+- The download VM uses nftables to block private network ranges and the ranges for documentation.
+  It allows DNS to its configured resolver and public IPv4 traffic. It drops privileges before Git and the package manager run.
+  Installation scripts, pnpm hooks and the Bun scanner configured by the repository are disabled.
+- The second VM runs as `node` with `--network none` and `--cap-drop ALL`. Only the session volume is mounted.
+  No Mac directory, SSH agent or host credentials are passed into the VM.
+- A probe inside the VM runs once before the local ports open. A failed, missing or inconclusive result stops
+  startup. The editor must reject a request without the token and accept one with it.
+- Two TCP listeners on `127.0.0.1` forward traffic to Unix sockets of the VM. A temporary third listener redirects
+  the browser once, so the editor token stays out of the browser arguments. With `--browser none` it does not exist.
+- The code of a saved session is hostile too. It is never mounted into a VM with a network again.
+- Output of a VM is filtered for control characters and gets a prefix. The editor token is replaced where it appears complete
+  in a line. This prevents an accident, not an intention: code in the editor VM can read the token and print it in parts.
+- Cleanup checks ownership and confirms removal with a new list before deleting the volume.
+  [Tests and limits](guarantees.md) describe what has been verified.
+
+## Known limits
+
+- A vulnerability in the hypervisor, VM kernel, container runtime, image or browser can break isolation.
+  The program makes no guarantee about seccomp or no-new-privileges in the editor VM.
+- Git, npm, pnpm and Bun parse hostile files with public network access. The firewall does not block public services.
+  With `--no-install` only Git does.
+- The startup probe cannot detect later changes. There is no independent comparison of the full VM configuration.
+- The browser runs on the Mac and has network access. Pages can send data out or try to reach local services.
+  Private windows of one browser can share cookies, including cookies for different ports on 127.0.0.1.
+  Close other private windows before use. Avoid concurrent sessions and close all private windows afterwards.
+- clonejail asks the browser for a private window but cannot check the result. If a policy on the Mac turns off incognito mode,
+  Chrome opens a normal window. Firefox shows an error page instead of the editor in this case.
+- The application port has no authentication of its own. Local processes can reach it.
+  Do not sign in to the editor or paste credentials into it. Treat copied files as untrusted.
+- There is no automatic cleanup after SIGKILL. If it happens while a VM starts, Apple container can finish the start
+  after `clonejail clean`. A saved session is `interrupted` again, so repeat `clonejail clean`. After an unfinished download
+  the state file is already deleted. The late VM is `unknown`, `clean` skips it and it has network access. `clonejail doctor`
+  prints the command that deletes it.
+- Only `/work` has a size limit of 20 GB. The root disk of a VM can grow up to about 500 GB in Apple container 1.8.0, so
+  hostile code can fill the disk of the Mac. Ctrl+C deletes the VM together with this disk.
+- The firewall of the download VM cannot detect a redirect to the Mac from a public address. Do not create one with
+  `container system dns create --localhost`.
+- After SIGKILL an idle process `container logs --follow` can stay. It holds neither the VM nor the session.
+  Find it with `pgrep -fl 'container logs --follow clonejail-'` and stop it with `kill`.
+- Unsaved changes in the browser are lost at Ctrl+C. Save the files first.
+- An `unknown` session keeps its code, but `open` refuses it. What happens with it is your decision.
+- Avoid concurrent image builds because they share the Apple builder. clonejail never deletes an old image. After
+  a change of the image files it keeps its old tag, otherwise it stays without a tag. `container image list` shows the images,
+  `clonejail doctor` prints the tag in use. Delete an old one with `container image delete clonejail:<tag>`.

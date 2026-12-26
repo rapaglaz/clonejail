@@ -22,6 +22,9 @@ mise run check
 A change of a file in `image/` changes the name of the image. Build it with `mise run build` and `./dist/clonejail update`,
 after you have read the license of VS Code Server. CI cannot accept the license, so it never builds the image.
 
+`mise run isolation` requires the current local image, a running service, the default Apple bridge at `192.168.64.1`,
+Python 3, GitHub and the npm registry. It does not build the image or open a browser.
+
 Without `fish` on the Mac the test of its completion is skipped.
 
 ## Changes
