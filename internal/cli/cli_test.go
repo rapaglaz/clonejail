@@ -30,17 +30,20 @@ func TestHelpColors(t *testing.T) {
 		return strings.ReplaceAll(c.String(), "\r\n", "\n")
 	}
 	colored := help()
-	for _, part := range []string{
-		cyan + "clonejail <https-url> [options]" + reset + "  ",
-		cyan + "clonejail help | version" + reset + "\n",
-		"  " + cyan + "--browser NAME" + reset + "  ",
-		bold + "Options, in any order:" + reset + "\n",
+	for _, line := range []string{
+		bold + "Sessions" + reset,
+		bold + "Options for <https-url> and open" + reset,
+		"  " + cyan + "clonejail" + reset + " " + cyan + "open" + reset + " " + gray + "<name>" + reset + "     Open a saved session in a new VM",
+		"  " + cyan + "purge" + reset + " " + gray + "<name>" + reset + " " + gray + "|" + reset + " " + cyan + "--all" + reset + "      Delete one session or all of them with the code",
+		"  " + cyan + "--port" + reset + " " + gray + "N" + reset + "                  Port of the application (new session: 4200)",
+		"  clonejail open my-project --port 3000",
+		"Ctrl+C deletes the VM and asks about the code.",
 	} {
-		if !strings.Contains(colored, part) {
-			t.Errorf("no %q in\n%s", part, colored)
+		if !strings.Contains(colored, "\n"+line+"\n") {
+			t.Errorf("no line %q in\n%s", line, colored)
 		}
 	}
-	if plain := strings.NewReplacer(cyan, "", bold, "", reset, "").Replace(colored); plain != usage {
+	if plain := strings.NewReplacer(cyan, "", gray, "", bold, "", reset, "").Replace(colored); plain != usage {
 		t.Errorf("the colours change the text: %q", plain)
 	}
 	t.Setenv("NO_COLOR", "1")
