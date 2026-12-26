@@ -215,9 +215,11 @@ func (s session) download(ctx context.Context) error {
 	if fetch = append(fetch, repo); number != "" {
 		fetch = append(fetch, number)
 	}
+	started := time.Now()
 	err := s.launch(ctx, "fetch", downloadLimit, &vmLog{out: s.out}, append([]string{"--user", "root", "--cap-add", "CHOWN", "--cap-add", "NET_ADMIN", "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "SETPCAP",
 		"--entrypoint", scripts + "guard.sh", imageTag()}, fetch...)...)
-	if errors.Is(err, context.DeadlineExceeded) && !s.noInstall {
+	// The error alone is not enough, because the list of volumes before the download has a limit of its own.
+	if errors.Is(err, context.DeadlineExceeded) && time.Since(started) >= downloadLimit && !s.noInstall {
 		return fmt.Errorf("%w\nIf the installation of the dependencies takes too long, skip it with: --no-install", err)
 	}
 	if err != nil {

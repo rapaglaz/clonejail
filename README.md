@@ -84,6 +84,9 @@ Add `--force` if `devEngines` in `package.json` requires Bun.
 If the installation fails, for example because of a private package, the code is kept and a line with `CLONEJAIL_SKIPPED`
 is printed. `open` does not repeat the installation. Download the repository again when the cause is gone.
 
+The clone contains all branches and tags, so `git switch develop` or `git switch --detach v2.4.0` works in the offline editor.
+`node_modules` still belongs to the revision that was downloaded.
+
 To read the code without its dependencies, skip the installation. Then only Git reads the hostile files while the VM has a network,
 and a big project is ready sooner:
 
@@ -92,9 +95,6 @@ clonejail https://github.com/owner/project --no-install
 ```
 
 The dependencies cannot be added to this session later, because the editor VM has no network. Download the repository again without the option.
-
-The clone contains all branches and tags, so `git switch develop` or `git switch --detach v2.4.0` works in the offline editor.
-`node_modules` still belongs to the revision that was downloaded.
 
 ```sh
 clonejail https://github.com/owner/project --port 3000
@@ -118,7 +118,8 @@ clonejail open my-project --browser none
 | `firefox-dev` | Firefox Developer Edition |
 | `none` | No browser. Open the printed link yourself in a private window |
 
-The choice is valid for one run and is not saved in the session. The options can be before or after the URL or the name.
+The choice is valid for one run and is not saved in the session. `--browser` and `--port` can be before or after
+the URL or the name, `--no-install` only before or after a URL.
 If the browser is not installed, clonejail prints a warning and the session continues. Use the printed link then.
 Safari is not supported, because it has no documented option for a private window.
 

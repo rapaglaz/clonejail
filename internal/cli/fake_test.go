@@ -389,13 +389,17 @@ func TestNoInstall(t *testing.T) {
 
 func TestDownloadTimeout(t *testing.T) {
 	old := downloadLimit
-	downloadLimit = time.Second
+	downloadLimit = 2 * time.Second
 	t.Cleanup(func() { downloadLimit = old })
 	for _, args := range [][]string{{sample}, {sample, "--no-install"}} {
 		f := setup(t, "hang-fetch")
 		status, _, msg := run(args...)
 		if status != 1 || !strings.Contains(msg, "deadline exceeded") || strings.Contains(msg, "--no-install") != (len(args) == 1) {
 			t.Errorf("%q: status %d, %s", args, status, msg)
+		}
+		// Without this control the test would pass although nothing was there to delete.
+		if f.get("waiting") != "fetch" {
+			t.Errorf("%q: no download VM before the limit\n%s", args, f.get("calls"))
 		}
 		f.left(t)
 		if f.states() != "" {

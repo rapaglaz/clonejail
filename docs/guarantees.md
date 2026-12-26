@@ -70,7 +70,7 @@ Bun must install a local dependency with only one of `packageManager`, `bun.lock
 existing lockfile unchanged, ignore the setting in `.env` that skips installation and never run the scanner from `bunfig.toml`.
 It must create a flat `node_modules` in a workspace whose `bunfig.toml` asks for the isolated linker.
 With `--no-install` the project that got a lockfile from npm before must stay without one.
-A damaged lockfile, including `bun.lockb`, must keep the code. A failed clone must be an error, and so must a pull request that cannot be fetched or checked out after the clone.
+A damaged lockfile, including `bun.lockb`, must keep the code. A failed clone must be an error, and so must a pull request that cannot be fetched or checked out after the clone, also with `--no-install`.
 
 In a separate offline VM, running each postinstall script explicitly must create its marker. Without the protection,
 pnpm must run its hook and Bun must run the scanner even with `--ignore-scripts`. A test with `bun test` must read

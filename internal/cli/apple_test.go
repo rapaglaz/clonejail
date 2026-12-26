@@ -173,9 +173,11 @@ mkdir repo
 GIT
 for step in fetch switch; do
     export step
-    if /opt/clonejail/fetch.sh https://example.com/o/fixture 1; then exit 1; fi
-    test -d repo
-    rm -rf repo
+    for option in '' --no-install; do
+        if /opt/clonejail/fetch.sh $option https://example.com/o/fixture 1; then exit 1; fi
+        test -d repo
+        rm -rf repo
+    done
 done
 echo 'missing pull request refused'
 `
