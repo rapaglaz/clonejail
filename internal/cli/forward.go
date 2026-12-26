@@ -28,7 +28,11 @@ func forward(l net.Listener, path string) {
 	}
 }
 
-var watchInterval = 3 * time.Second // tests shorten it
+// Tests shorten them.
+var (
+	watchInterval = 3 * time.Second
+	redirectLimit = 30 * time.Second // for a browser that never asks
+)
 
 // watch returns when a list proves that the VM ended. The log cannot tell: "logs --follow" of Apple container 1.8.0
 // keeps running after the end of the VM.
@@ -125,7 +129,7 @@ func (s session) serve(ctx context.Context) error {
 	})
 	go server.Serve(l)
 	defer server.Close()
-	defer time.AfterFunc(30*time.Second, func() { server.Close() }).Stop()
+	defer time.AfterFunc(redirectLimit, func() { server.Close() }).Stop()
 	opener := exec.CommandContext(ctx, "open", s.browser.args("http://"+l.Addr().String()+path)...)
 	// Ctrl+C must reach only clonejail. Otherwise "open" can fail before the session knows that it ends.
 	opener.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

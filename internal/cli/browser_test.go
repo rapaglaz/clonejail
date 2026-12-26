@@ -2,7 +2,9 @@ package cli
 
 import (
 	"context"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -201,6 +203,35 @@ func TestDefaultBrowser(t *testing.T) {
 			t.Error("list does not open a browser, so it must reach the engine", status, msg)
 		}
 	})
+}
+
+// The address of the redirect is visible in the process list, so its port must not stay open without a browser.
+func TestRedirectLimit(t *testing.T) {
+	f := setup(t, "idle-browser")
+	c := f.working(t, sample, "--port", freePort(t))
+	link, err := url.Parse(f.get("opened"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A request would close the port too, so the test only connects.
+	reached := func() bool {
+		conn, err := net.DialTimeout("tcp4", link.Host, time.Second)
+		if err == nil {
+			conn.Close()
+		}
+		return err == nil
+	}
+	if !reached() {
+		t.Fatal("no redirect before the limit", c)
+	}
+	for deadline := time.Now().Add(10 * time.Second); reached(); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the redirect is still open after the limit", c)
+		}
+	}
+	f.watched(t)
+	f.status(t, f.current(sample), active)
+	f.keep(t, c)
 }
 
 // The name keeps this wait out of the slowest group of scripts/test.sh.
