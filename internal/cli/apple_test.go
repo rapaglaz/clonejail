@@ -326,6 +326,15 @@ grep -qF "\"id\":\"$theme\"" ~/.vscode/cli/serve-web/*/extensions/theme-defaults
 	t.Log("editor in English with the settings and shortcuts of the image")
 }
 
+// Every Mac has a default browser. This proves that the question to macOS works, the other tests replace the answer.
+func TestAppleDefaultBrowser(t *testing.T) {
+	b, app, ok := systemBrowser(t.Context())
+	if app == "" || ok != (b.app == app) {
+		t.Fatalf("browser %q, application %q, supported %v", b.name, app, ok)
+	}
+	t.Log("default browser of macOS:", app)
+}
+
 // Only the browser launcher is replaced. Each step is a process of its own in a terminal with real keys.
 func TestAppleSession(t *testing.T) {
 	if step := os.Getenv("CJ_APPLE_STEP"); step != "" {

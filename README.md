@@ -112,16 +112,25 @@ clonejail open my-project --browser none
 
 | `--browser` | Opens the editor in a private window of |
 | --- | --- |
-| `chrome` | Google Chrome, the default |
+| `chrome` | Google Chrome |
 | `chrome-beta` | Google Chrome Beta |
 | `firefox` | Firefox |
 | `firefox-dev` | Firefox Developer Edition |
 | `none` | No browser. Open the printed link yourself in a private window |
 
-The choice is valid for one run and is not saved in the session. `--browser` and `--port` can be before or after
+Without `--browser` the editor opens in the default browser of macOS. If this is not one of the four, for example Safari,
+clonejail prints a message and uses Google Chrome. To use another browser only for clonejail, set a variable in the configuration of your shell:
+
+```sh
+export CLONEJAIL_BROWSER=firefox
+```
+
+It accepts the names from the table, and `--browser` has priority over it. `clonejail doctor` shows which browser is used.
+
+The choice of `--browser` is valid for one run and is not saved in the session. `--browser` and `--port` can be before or after
 the URL or the name, `--no-install` only before or after a URL.
 If the browser is not installed, clonejail prints a warning and the session continues. Use the printed link then.
-Safari is not supported, because it has no documented option for a private window.
+Safari itself is not supported, because it has no documented option for a private window.
 
 ## Sessions
 

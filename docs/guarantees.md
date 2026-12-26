@@ -35,6 +35,9 @@ of the installed Apple container and the local image. CI runs only the first gro
 | The editor opens in a normal window | Pass the option for a private window to each browser | `TestBrowser` |
 | `--browser none` | Only the printed link. No browser starts | `TestBrowser` |
 | The browser is not installed | A warning with its name. No other browser starts and the session continues | `TestBrowser` |
+| No `--browser` | `CLONEJAIL_BROWSER`, then the default browser of macOS. An unsupported or unknown one is replaced by Chrome with a message, never opened without the option for a private window | `TestDefaultBrowser`, `TestDoctorBrowser` |
+| macOS does not answer the question about the default browser | Chrome with a message after 3 seconds. Ctrl+C ends the session at once and opens no browser | `TestSystemBrowserLimit`, `TestDefaultBrowser` |
+| A wrong name in `CLONEJAIL_BROWSER` | Refuse a session before calling the engine, unless `--browser` is used. The other commands work | `TestDefaultBrowser` |
 | `open` after a run with another browser | The default browser again, the choice is not saved | `TestOpen`, `TestBrowser` |
 | SIGINT, SIGTERM or SIGHUP during use | Delete the containers and the socket directory, keep the code | `TestSession`, `TestCtrlC` |
 | Ctrl+C in a terminal | Ask only after the removal of the VM is confirmed. Only `y` deletes the code | `TestCtrlC`, `TestNoQuestionWithoutProof` |
@@ -80,6 +83,8 @@ An access error during the socket check must give an inconclusive result.
 
 `TestApplePullRequest` downloads the first pull request of `octocat/Hello-World`, which comes from a fork. In a VM without a network,
 the branch `pr-1` must be at the known commit and must differ from the default branch.
+
+`TestAppleDefaultBrowser` asks the real macOS for the default browser and expects the name of an application. It starts no VM.
 
 `TestAppleSession` clones `octocat/Hello-World` over HTTPS. Only the browser launcher is replaced. Each step is a separate
 process in a terminal. The test checks the probe, the editor response, the application port and a connection attempt

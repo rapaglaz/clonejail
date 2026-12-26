@@ -91,6 +91,18 @@ func (s session) serve(ctx context.Context) error {
 		s.out.warn("Port %s is in use on the Mac, so the application gets another address there. In the VM it still uses %s.", s.port, s.port)
 	}
 	fmt.Fprintf(s.out, "Editor %s\nApp %s\nCtrl+C deletes the VM and asks about the code. Save open files first.\n", link, app)
+	if s.browser.name == "" {
+		b, system, ok := systemBrowser(ctx)
+		if ctx.Err() != nil {
+			return nil // the session ends, so no browser was chosen
+		}
+		if !ok && system != "" {
+			s.out.warn("%s is not supported, so the editor opens in %s. Choose another one with --browser or %s.", system, b.app, browserVariable)
+		} else if !ok {
+			s.out.warn("The default browser of macOS is unknown, so the editor opens in %s.", b.app)
+		}
+		s.browser = b
+	}
 	if s.browser.app == "" {
 		return s.watch(ctx)
 	}

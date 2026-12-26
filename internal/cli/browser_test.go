@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"context"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -106,6 +108,125 @@ func TestBrowser(t *testing.T) {
 	})
 }
 
+// Without --browser the variable decides, then macOS. Each result is one of the supported browsers in a private window.
+func TestDefaultBrowser(t *testing.T) {
+	const chrome, firefox = "-na Google Chrome --args --incognito --new-window", "-na Firefox --args -private-window"
+	for _, test := range []struct {
+		name, variable, system string
+		args                   []string
+		want, message          string
+		asked                  bool
+	}{
+		{"macOS", "", "/Applications/Firefox.app", nil, firefox, "", true},
+		{"macOS in another directory", "", "/Users/x/Applications/Google Chrome Beta.app", nil, "-na Google Chrome Beta --args --incognito --new-window", "", true},
+		{"unsupported", "", "/System/Applications/Safari.app", nil, chrome, "Safari is not supported, so the editor opens in Google Chrome", true},
+		{"unknown", "", "", nil, chrome, "The default browser of macOS is unknown", true},
+		{"variable", "firefox", "/Applications/Google Chrome.app", nil, firefox, "", false},
+		{"option", "firefox", "/Applications/Firefox.app", []string{"--browser", "chrome"}, chrome, "", false},
+		{"option and a wrong variable", "safari", "/Applications/Firefox.app", []string{"--browser", "chrome"}, chrome, "", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := setup(t, "")
+			t.Setenv(browserVariable, test.variable)
+			t.Setenv("CJ_DEFAULT_BROWSER", test.system)
+			c := f.working(t, append([]string{sample, "--port", freePort(t)}, test.args...)...)
+			if got := f.opened(t); got != test.want {
+				t.Errorf("got %q, want %q", got, test.want)
+			}
+			out := c.String()
+			if !strings.Contains(out, test.message) || test.message == "" && strings.Contains(out, "the editor opens in") {
+				t.Errorf("want the message %q in %s", test.message, out)
+			}
+			if (f.get("asked") != "") != test.asked {
+				t.Errorf("macOS asked: %q", f.get("asked"))
+			}
+			f.keep(t, c)
+		})
+	}
+	t.Run("none", func(t *testing.T) {
+		f := setup(t, "")
+		t.Setenv(browserVariable, "none")
+		c := f.console(t, sample, "--port", freePort(t))
+		f.editor(t)
+		c.expect(t, "Ctrl+C deletes the VM")
+		f.watched(t)
+		if f.get("opened") != "" || f.get("asked") != "" {
+			t.Error("opened a browser", f.get("calls"))
+		}
+		f.keep(t, c)
+	})
+	t.Run("Ctrl+C during the question to macOS", func(t *testing.T) {
+		f := setup(t, "")
+		t.Setenv("CJ_DEFAULT_BROWSER", "hang")
+		c := f.console(t, sample, "--port", freePort(t))
+		f.editor(t)
+		f.wait(t, "asked")
+		f.keep(t, c)
+		if out := c.String(); f.get("opened") != "" || strings.Contains(out, "the editor opens in") || strings.Contains(out, "Cannot open") {
+			t.Error("the stopped session still chose a browser", out)
+		}
+	})
+	t.Run("wrong variable", func(t *testing.T) {
+		f := setup(t, "off") // an accepted value fails at once instead of starting a session
+		t.Setenv(browserVariable, "Firefox")
+		for _, args := range [][]string{{sample}, {"open", "x"}, {"reopen", "x"}} {
+			if status, _, msg := run(args...); status != 2 || !strings.Contains(msg, `Invalid browser in CLONEJAIL_BROWSER: "Firefox"`) {
+				t.Errorf("%q: status %d, %s", args, status, msg)
+			}
+		}
+		if calls := f.get("calls"); calls != "" {
+			t.Error("engine called", calls)
+		}
+		if status, _, msg := run("list"); status != 1 || !strings.Contains(msg, "container system start") {
+			t.Error("list does not open a browser, so it must reach the engine", status, msg)
+		}
+	})
+}
+
+// The name keeps this wait out of the slowest group of scripts/test.sh.
+func TestSystemBrowserLimit(t *testing.T) {
+	f := setup(t, "")
+	t.Setenv("CJ_DEFAULT_BROWSER", "hang")
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	b, app, ok := systemBrowser(ctx)
+	if ctx.Err() != nil || f.get("asked") == "" || b.name != "chrome" || app != "" || ok {
+		t.Errorf("browser %q, application %q, supported %v, asked %q, test limit: %v", b.name, app, ok, f.get("asked"), ctx.Err())
+	}
+}
+
+func TestDoctorBrowser(t *testing.T) {
+	real := macOS
+	t.Cleanup(func() { macOS = real })
+	macOS = func() (string, error) { return "27.0", nil }
+	const developer = "/Applications/Firefox Developer Edition.app"
+	for _, test := range []struct {
+		variable, system, want string
+		status                 int
+	}{
+		{"", developer, `  ✓ Browsers         (.*, )?firefox-dev \(macOS default\)\n`, 0},
+		// macOS knows applications in every directory.
+		{"", "/Volumes/x/Firefox Developer Edition.app", `  ✓ Browsers         (.*, )?firefox-dev \(macOS default\)\n`, 0},
+		{"firefox-dev", "/Applications/Safari.app", `  ✓ Browsers         (.*, )?firefox-dev \(CLONEJAIL_BROWSER\)\n`, 0},
+		{"none", developer, `  ✓ Browsers         (.*, )?firefox-dev, none \(CLONEJAIL_BROWSER\)\n`, 0},
+		{"", "/Applications/Safari.app", `because Safari is not supported\)`, 0},
+		{"", "", `because the macOS default is unknown\)`, 0},
+		{"safari", developer, `  ✗ Browsers         (.*, )?firefox-dev\n      CLONEJAIL_BROWSER is not valid: "safari"\n      Use one of: chrome, `, 1},
+	} {
+		f := setup(t, "")
+		t.Setenv(browserVariable, test.variable)
+		t.Setenv("CJ_DEFAULT_BROWSER", test.system)
+		if !strings.HasPrefix(test.system, "/Volumes/") {
+			if err := os.MkdirAll(f.dir+"/home"+developer, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if status, out, _ := run("doctor"); status != test.status || !regexp.MustCompile(test.want).MatchString(out) {
+			t.Errorf("%q, %q: status %d, want %s in\n%s", test.variable, test.system, status, test.want, out)
+		}
+	}
+}
+
 // watched waits for the next check of the VM. It comes after the step that opens a browser, so a test does not look too early.
 // The start of the VM asks for the same list, so call it only after the output of the session shows that the VM has started.
 func (f fixture) watched(t *testing.T) {
@@ -161,7 +282,7 @@ func TestBrowserNames(t *testing.T) {
 	}
 	_, line, _ := strings.Cut(usage, "--browser NAME")
 	line, _, _ = strings.Cut(line, "\n")
-	words := strings.Fields(strings.NewReplacer(",", " ", "(default)", " ", " or ", " ").Replace(line))
+	words := strings.Fields(strings.ReplaceAll(line, ",", " "))
 	if got := strings.Join(words, " "); got != browserNames() {
 		t.Errorf("the help offers %q, want %q", got, browserNames())
 	}

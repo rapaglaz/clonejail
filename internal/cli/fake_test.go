@@ -24,7 +24,7 @@ const sample = "https://example.com/o/x"
 func TestMain(m *testing.M) {
 	if dir := os.Getenv("CJ_FAKE"); dir != "" {
 		switch filepath.Base(os.Args[0]) {
-		case "container", "open":
+		case "container", "open", "osascript":
 			os.Exit(fake(dir, os.Args[1:]))
 		}
 		if os.Getenv("CJ_CHILD") != "" {
@@ -58,6 +58,22 @@ func fake(dir string, args []string) int {
 	if err := os.Chdir(dir); err != nil {
 		panic(err)
 	}
+	hang := func() {
+		write(fmt.Sprintf("pid-%d", os.Getpid()), "")
+		time.Sleep(2 * time.Minute)
+	}
+	if filepath.Base(os.Args[0]) == "osascript" {
+		write("asked", strings.Join(args, " "))
+		// The race after Ctrl+C is too rare for a test, so its cause is checked.
+		if syscall.Getpgrp() != os.Getpid() {
+			write("unexpected", "osascript in the process group of the terminal")
+		}
+		if os.Getenv("CJ_DEFAULT_BROWSER") == "hang" {
+			hang()
+		}
+		fmt.Println(os.Getenv("CJ_DEFAULT_BROWSER"))
+		return 0
+	}
 	call := strings.Join(args, " ")
 	f, err := os.OpenFile("calls", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
 	if err != nil {
@@ -66,10 +82,6 @@ func fake(dir string, args []string) int {
 	fmt.Fprintln(f, call)
 	f.Close()
 	fault := os.Getenv("CJ_FAULT")
-	hang := func() {
-		write(fmt.Sprintf("pid-%d", os.Getpid()), "")
-		time.Sleep(2 * time.Minute)
-	}
 	pause := func(stage string) {
 		if fault == "hang-"+stage {
 			write("waiting", stage)
@@ -265,7 +277,7 @@ func setup(t *testing.T, fault string) fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"open", "container"} {
+	for _, name := range []string{"open", "container", "osascript"} {
 		if err := os.Symlink(exe, filepath.Join(dir, name)); err != nil {
 			t.Fatal(err)
 		}
@@ -280,6 +292,8 @@ func setup(t *testing.T, fault string) fixture {
 	t.Setenv("PATH", dir)
 	t.Setenv("HOME", filepath.Join(dir, "home"))
 	t.Setenv("GORACE", "atexit_sleep_ms=0")
+	t.Setenv("CJ_DEFAULT_BROWSER", "/Applications/Google Chrome.app")
+	t.Setenv(browserVariable, "") // the owner can have one
 	f := fixture{dir}
 	t.Cleanup(func() {
 		for _, key := range []string{"unexpected", "other"} {

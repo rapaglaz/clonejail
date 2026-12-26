@@ -73,26 +73,7 @@ func (s session) examine(ctx context.Context, home string, r *report) {
 		r.good("State directory", state)
 	}
 
-	var installed []string
-	for i, b := range browsers {
-		if b.installed(home) {
-			name := b.name
-			if i == 0 {
-				name += " (default)"
-			}
-			installed = append(installed, name)
-		}
-	}
-	if browsers[0].installed(home) {
-		r.good("Browsers", strings.Join(installed, ", "))
-	} else {
-		if len(installed) == 0 {
-			installed = []string{"none found"}
-		}
-		r.odd("Browsers", strings.Join(installed, ", "),
-			"The default, "+browsers[0].app+", is not installed. Choose another one with "+command("--browser NAME"),
-			"or open the printed link in a private window.")
-	}
+	s.examineBrowsers(ctx, home, r)
 
 	const skipped = "Image and sessions were not checked."
 	if _, err := exec.LookPath("container"); err != nil {
@@ -133,6 +114,51 @@ func (s session) examine(ctx context.Context, home string, r *report) {
 		default:
 			r.odd(e.name, "unknown, "+e.problem, e.advice(command)...)
 		}
+	}
+}
+
+// examineBrowsers marks the browser that a session without --browser uses.
+func (s session) examineBrowsers(ctx context.Context, home string, r *report) {
+	variable := os.Getenv(browserVariable)
+	chosen, valid := browserNamed(variable)
+	reason := browserVariable
+	installed := chosen.app == "" || chosen.installed(home)
+	if variable == "" {
+		var app string
+		var supported bool
+		chosen, app, supported = systemBrowser(ctx)
+		// macOS knows applications in every directory, so its answer needs no check.
+		installed = supported || chosen.installed(home)
+		switch {
+		case supported:
+			reason = "macOS default"
+		case app != "":
+			reason = "because " + app + " is not supported"
+		default:
+			reason = "because the macOS default is unknown"
+		}
+	}
+	var names, found []string
+	for _, b := range browsers {
+		names = append(names, b.name)
+		if b.name == chosen.name && installed {
+			found = append(found, b.name+" ("+reason+")")
+		} else if b.installed(home) {
+			found = append(found, b.name)
+		}
+	}
+	if len(found) == 0 {
+		found = []string{"none found"}
+	}
+	list := strings.Join(found, ", ")
+	switch {
+	case variable != "" && !valid:
+		r.bad("Browsers", list, fmt.Sprintf("%s is not valid: %q", browserVariable, variable), "Use one of: "+strings.Join(names, ", "))
+	case !installed:
+		r.odd("Browsers", list, chosen.app+" is not installed, but it would be used ("+reason+").",
+			"Choose another one with "+s.out.paint(cyan, "--browser NAME")+" or open the printed link in a private window.")
+	default:
+		r.good("Browsers", list)
 	}
 }
 
