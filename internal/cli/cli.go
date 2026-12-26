@@ -14,20 +14,30 @@ import (
 	"strings"
 )
 
-const usage = `clonejail <https-url> [options]       Open a repository in a new session
-clonejail open <name> [options]       Open a saved session in a new VM (also: reopen)
-clonejail list                        Show all sessions (also: ls)
-clonejail clean                       Remove leftovers, keep saved code
-clonejail purge <name> | --all        Delete one session or all of them with the code
-clonejail update                      Build the image again
-clonejail doctor                      Check the setup, change nothing
-clonejail help | version
+const usage = `Open a Git repository in a disposable VM, with VS Code in the browser.
 
-Options, in any order:
-  --port N                            Port of the application, 4200 for a new session
-  --browser NAME                      chrome (default), chrome-beta, firefox, firefox-dev or none
+Usage
+  clonejail <https-url>     Open a repository in a new session
+  clonejail open <name>     Open a saved session in a new VM
 
-The browser opens the editor in a private window. With none, only the link is printed.
+Sessions
+  list                      Show all sessions
+  clean                     Remove leftovers, keep saved code
+  purge <name> | --all      Delete one session or all of them with the code
+
+Setup
+  doctor                    Check the setup, change nothing
+  update                    Build the image again
+  help | version            Show this help or the version
+
+Options for <https-url> and open
+  --port N                  Port of the application (new session: 4200)
+  --browser NAME            chrome (default), chrome-beta, firefox, firefox-dev, none
+
+Examples
+  clonejail https://github.com/owner/project --browser firefox
+  clonejail open my-project --port 3000
+
 Ctrl+C deletes the VM and asks about the code.
 The start of a name is enough when only one session matches.
 `
@@ -36,9 +46,11 @@ var (
 	validURL  = regexp.MustCompile(`^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~-]+)+/?$`)
 	validName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
-	// In the help, two spaces end a command or an option.
-	helpSyntax  = regexp.MustCompile(`(?m)^( *)((?:clonejail|--)\S*(?: \S+)*)`)
-	helpHeading = regexp.MustCompile(`(?m)^(\S.*:)$`)
+	// In the help, a line without a full stop is a heading, and two spaces end a command or an option.
+	helpHeading     = regexp.MustCompile(`(?m)^\S.*[^.\n]$`)
+	helpSyntax      = regexp.MustCompile(`(?m)^  \S+(?: \S+)*  `)
+	helpWord        = regexp.MustCompile(`\S+`)
+	helpPlaceholder = regexp.MustCompile(`^(<.*>|[A-Z]+|\|)$`)
 )
 
 // allSessions is not a valid name, so it cannot be confused with a session.
@@ -127,8 +139,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	switch command {
 	case "help", "-h", "--help":
 		out := newScreen(stdout)
-		text := helpSyntax.ReplaceAllString(usage, "${1}"+out.paint(cyan, "${2}"))
-		fmt.Fprint(out, helpHeading.ReplaceAllString(text, out.paint(bold, "${1}")))
+		fmt.Fprint(out, help(out))
 		return 0
 	case "version", "--version":
 		version := "unknown"
@@ -174,6 +185,18 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+func help(out *screen) string {
+	word := func(text string) string {
+		if helpPlaceholder.MatchString(text) {
+			return out.paint(gray, text)
+		}
+		return out.paint(cyan, text)
+	}
+	syntax := func(text string) string { return helpWord.ReplaceAllStringFunc(text, word) }
+	heading := func(text string) string { return out.paint(bold, text) }
+	return helpSyntax.ReplaceAllStringFunc(helpHeading.ReplaceAllStringFunc(usage, heading), syntax)
 }
 
 func misuse(stderr io.Writer, problem, arg string) int {
