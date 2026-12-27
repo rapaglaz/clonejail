@@ -134,18 +134,12 @@ func (s session) onEnter(ctx context.Context, action func(context.Context)) (sto
 		_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, uintptr(tty), syscall.TIOCGPGRP, uintptr(unsafe.Pointer(&group)))
 		return errno == 0 && int(group) == syscall.Getpgrp()
 	}
-	discard := func() {
-		if foreground() {
-			discardKeys(uintptr(tty))
-		}
-	}
-	discard()
 	ctx, cancel := context.WithCancel(ctx)
 	ended := make(chan struct{})
 	go func() {
 		defer close(ended)
 		defer syscall.Close(tty)
-		last := time.Now()
+		last := time.Now() // an Enter from before the editor was ready does not count either
 		for line := make([]byte, 1024); ; {
 			select {
 			case <-ctx.Done():
@@ -161,7 +155,9 @@ func (s session) onEnter(ctx context.Context, action func(context.Context)) (sto
 				if time.Since(last) >= enterPause {
 					action(ctx)
 				}
-				discard()
+				if foreground() {
+					discardKeys(uintptr(tty))
+				}
 				last = time.Now()
 			}
 		}

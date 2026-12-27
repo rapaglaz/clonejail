@@ -92,13 +92,12 @@ It accepts the names from the table, and `--browser` has priority over it. `clon
 The choice of `--browser` is valid for one run and is not saved in the session. `--browser` and `--port` can be before or after
 the URL or the name, `--no-install` only before or after a URL.
 If the browser is not installed, clonejail prints a warning and the session continues. Use the printed link then.
+Safari itself is not supported, because it has no documented option for a private window.
 
 Closing the browser does not end the session. To return, press Enter in the terminal of the session. clonejail shows the links again
 and opens a new private window in the same browser. With `--browser none` it only shows the links.
 Enter does nothing in the first two seconds after the editor opens or after the last Enter, so a key that is held down opens one window.
 Changes that were not saved before the browser was closed can be lost.
-
-Safari itself is not supported, because it has no documented option for a private window.
 
 ## Editor
 

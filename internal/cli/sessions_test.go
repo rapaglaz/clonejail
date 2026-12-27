@@ -1123,7 +1123,7 @@ func TestVMStops(t *testing.T) {
 				f.wait(t, "waiting")
 			}
 			write(f.dir+"/stopped", "yes")
-			// The fake "open" returns after two minutes, and then the session would end too.
+			// At its own limit of 30 seconds "open" ends anyway, and then the session would end too.
 			limit := time.AfterFunc(20*time.Second, func() {
 				t.Error("the session did not end with the VM")
 				c.cmd.Process.Kill()

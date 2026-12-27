@@ -129,7 +129,8 @@ func (s session) serve(ctx context.Context) error {
 	return s.watch(ctx)
 }
 
-// openBrowser makes a new redirect for each call, because a single use of it keeps the token out of the process list.
+// openBrowser makes a new redirect for each call. It keeps the token out of the process list, and it works only once, because
+// its own address is visible there.
 func (s session) openBrowser(ctx context.Context, link string) error {
 	if s.browser.app == "" {
 		return nil
@@ -154,7 +155,8 @@ func (s session) openBrowser(ctx context.Context, link string) error {
 	// The redirect must still answer after the return.
 	limit, cancel := context.WithTimeout(ctx, redirectLimit)
 	context.AfterFunc(limit, func() { cancel(); server.Close() })
-	opener := exec.CommandContext(ctx, "open", s.browser.args("http://"+l.Addr().String()+path)...)
+	// Without a limit, an "open" that hangs would keep the session from noticing the end of the VM.
+	opener := exec.CommandContext(limit, "open", s.browser.args("http://"+l.Addr().String()+path)...)
 	// Ctrl+C must reach only clonejail. Otherwise "open" can fail before the session knows that it ends.
 	opener.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := opener.Run(); err != nil && ctx.Err() == nil {

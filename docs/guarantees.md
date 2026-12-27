@@ -38,11 +38,12 @@ of the installed Apple container and the local image. CI runs only the first gro
 | A token in process arguments or a reusable redirect | Pass the token by environment to the VM. Each opening of the browser gets a new address that redirects once | `TestSession`, `TestBrowser`, `TestReopenBrowser` |
 | The browser never asks for the redirect | Its port closes after 30 seconds, the session continues | `TestRedirectLimit` |
 | The editor opens in a normal window | Pass the option for a private window to each browser, also when Enter opens it again | `TestBrowser`, `TestReopenBrowser` |
-| Enter during a session, also held down or before the editor is ready | One new window, none before the editor is ready. A line with text does nothing | `TestReopenBrowser` |
+| Enter during a session, also held down or before the editor is ready | One new window, and the next one only after two seconds without Enter. None before the editor is ready. A line with text does nothing | `TestReopenBrowser` |
 | Enter during a session, then Ctrl+C and an answer | The session does not take the answer to the question about the code | `TestReopenBrowser` |
 | The session runs in the background of the shell | It does not read the terminal, because macOS would stop it together with the ports | `TestReopenBrowser` |
 | `--browser none` | Only the printed link. No browser starts | `TestBrowser`, `TestReopenBrowser` |
 | The browser is not installed | A warning with its name. No other browser starts and the session continues | `TestBrowser` |
+| The command `open` does not return | Stop it after 30 seconds with the same warning, the session continues | `TestBrowser` |
 | Ctrl+C while the browser starts | The session ends without a warning about the browser | `TestBrowser` |
 | No `--browser` | `CLONEJAIL_BROWSER`, then the default browser of macOS. An unsupported or unknown one is replaced by Chrome with a message, never opened without the option for a private window | `TestDefaultBrowser`, `TestDoctorBrowser` |
 | macOS does not answer the question about the default browser | Chrome with a message after 3 seconds. Ctrl+C ends the session at once and opens no browser | `TestSystemBrowserLimit`, `TestDefaultBrowser` |
