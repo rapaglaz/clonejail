@@ -32,7 +32,7 @@ func TestMain(m *testing.M) {
 			if os.Getenv("CJ_FAULT") == "slow-probe" {
 				probeLimit = 3 * time.Second
 			}
-			if os.Getenv("CJ_FAULT") == "idle-browser" {
+			if slices.Contains([]string{"idle-browser", "hang-browser"}, os.Getenv("CJ_FAULT")) {
 				redirectLimit = 2 * time.Second
 			}
 			os.Exit(Run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
@@ -99,6 +99,7 @@ func fake(dir string, args []string) int {
 			write("unexpected", "open in the process group of the terminal")
 		}
 		pause("open")
+		pause("browser") // with a short redirectLimit
 		if fault == "no-browser" {
 			return 1
 		}
