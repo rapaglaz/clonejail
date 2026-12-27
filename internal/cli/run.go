@@ -28,6 +28,8 @@ const startLimit = 20 * time.Minute
 var (
 	probeLimit    = time.Minute
 	downloadLimit = 20 * time.Minute
+	// Longer than the time until macOS repeats a key that is held down
+	enterPause = 2 * time.Second
 )
 
 func imageTag() string {
@@ -115,9 +117,10 @@ func discardKeys(tty uintptr) {
 	_, _, _ = syscall.Syscall(syscall.SYS_IOCTL, tty, syscall.TIOCFLUSH, uintptr(unsafe.Pointer(&queue)))
 }
 
-// onEnter calls action for each empty line, until stop returns. A read that waits could not be ended, so it would take the
-// answer to the next question. The terminal is opened again for this, because the shell shares the mode of the standard input.
-func (s session) onEnter(ctx context.Context, action func()) (stop func()) {
+// onEnter calls action for an empty line, until stop returns. stop cancels the context of the action. A read that waits
+// could not be ended, so it would take the answer to the next question. The terminal is opened again for this, because the
+// shell shares the mode of the standard input.
+func (s session) onEnter(ctx context.Context, action func(context.Context)) (stop func()) {
 	if !s.interactive() {
 		return func() {}
 	}
@@ -142,6 +145,7 @@ func (s session) onEnter(ctx context.Context, action func()) (stop func()) {
 	go func() {
 		defer close(ended)
 		defer syscall.Close(tty)
+		last := time.Now()
 		for line := make([]byte, 1024); ; {
 			select {
 			case <-ctx.Done():
@@ -153,8 +157,12 @@ func (s session) onEnter(ctx context.Context, action func()) (stop func()) {
 			}
 			// The terminal gives one whole line, or an error when there is none.
 			if n, err := syscall.Read(tty, line); err == nil && string(line[:n]) == "\n" {
-				action()
-				discard() // a key that is held down is one request
+				// A key that is held down is one request, so each repetition starts the pause again.
+				if time.Since(last) >= enterPause {
+					action(ctx)
+				}
+				discard()
+				last = time.Now()
 			}
 		}
 	}()

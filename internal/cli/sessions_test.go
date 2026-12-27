@@ -1107,20 +1107,40 @@ func TestBusyPort(t *testing.T) {
 }
 
 func TestVMStops(t *testing.T) {
-	f := setup(t, "")
-	port := freePort(t)
-	c := f.working(t, sample, "--port", port)
-	s := f.current(sample)
-	write(f.dir+"/stopped", "yes")
-	if status := c.end(t); status != 1 || !strings.Contains(c.String(), "stopped on its own") || strings.Contains(c.String(), "[y/N]") {
-		t.Fatal(status, c)
+	for _, test := range []struct{ name, fault string }{
+		{"while it is used", ""},
+		{"while the browser is opened again", "hang-reopen"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := setup(t, test.fault)
+			port := freePort(t)
+			c := f.working(t, sample, "--port", port)
+			s := f.current(sample)
+			if test.fault != "" {
+				f.watched(t)
+				time.Sleep(shortPause + 500*time.Millisecond)
+				c.press(t, "\n")
+				f.wait(t, "waiting")
+			}
+			write(f.dir+"/stopped", "yes")
+			// The fake "open" returns after two minutes, and then the session would end too.
+			limit := time.AfterFunc(20*time.Second, func() {
+				t.Error("the session did not end with the VM")
+				c.cmd.Process.Kill()
+			})
+			status := c.end(t)
+			limit.Stop()
+			if status != 1 || !strings.Contains(c.String(), "stopped on its own") || strings.Contains(c.String(), "[y/N]") {
+				t.Fatal(status, c)
+			}
+			if conn, err := net.Dial("tcp4", "127.0.0.1:"+port); err == nil {
+				conn.Close()
+				t.Error("port still open")
+			}
+			f.left(t, "work")
+			f.status(t, s, saved)
+		})
 	}
-	if conn, err := net.Dial("tcp4", "127.0.0.1:"+port); err == nil {
-		conn.Close()
-		t.Error("port still open")
-	}
-	f.left(t, "work")
-	f.status(t, s, saved)
 }
 
 // It checks the colours and the empty lines around the messages, and that NO_COLOR gives the same text without colours.

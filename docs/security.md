@@ -16,7 +16,7 @@ the local image, the tools in it and other processes of your account.
   startup. The editor must reject a request without the token and accept one with it.
 - Two TCP listeners on `127.0.0.1` forward traffic to Unix sockets of the VM. A temporary third listener redirects
   the browser once, so the editor token stays out of the browser arguments. Enter in the terminal of the session opens the
-  browser again, with a new listener and a new address. With `--browser none` it does not exist.
+  browser again, with a new listener and a new address. With `--browser none` there is no third listener.
 - The code of a saved session is hostile too. It is never mounted into a VM with a network again.
 - Output of a VM is filtered for control characters and gets a prefix. The editor token is replaced where it appears complete
   in a line. This prevents an accident, not an intention: code in the editor VM can read the token and print it in parts.

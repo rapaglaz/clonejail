@@ -211,7 +211,8 @@ func TestDefaultBrowser(t *testing.T) {
 func TestReopenBrowser(t *testing.T) {
 	const window, links = "-na Firefox --args -private-window http://127.0.0.1:", "Ctrl+C deletes the VM and asks about the code."
 	// Nothing shows that a key was ignored, so the tests wait longer than the session needs to read it.
-	settle := func() { time.Sleep(500 * time.Millisecond) }
+	// The next Enter counts only after the pause.
+	settle := func() { time.Sleep(shortPause + 500*time.Millisecond) }
 	t.Run("Enter", func(t *testing.T) {
 		f := setup(t, "")
 		c := f.working(t, sample, "--browser", "firefox", "--port", freePort(t))
@@ -223,7 +224,10 @@ func TestReopenBrowser(t *testing.T) {
 			t.Fatalf("a line with text opened the browser, %d calls", got)
 		}
 		f.forget("opened")
-		c.press(t, "\n\n\n") // a key that is held down
+		for range 40 { // a key that is held down
+			c.press(t, "\n")
+			time.Sleep(50 * time.Millisecond)
+		}
 		second := f.wait(t, "opened")
 		settle()
 		if got := strings.Count(f.get("calls"), window); got != 2 {
@@ -232,6 +236,9 @@ func TestReopenBrowser(t *testing.T) {
 		if got := strings.Count(c.String(), links); got != 2 {
 			t.Errorf("the links are shown %d times", got)
 		}
+		f.forget("opened")
+		c.press(t, "\n")
+		f.wait(t, "opened") // Enter works again after the key was released
 		if first == second || strings.Contains(f.get("calls"), f.get("token")) {
 			t.Error("address used again or token in arguments")
 		}
@@ -263,6 +270,7 @@ func TestReopenBrowser(t *testing.T) {
 		f.editor(t)
 		c.expect(t, "Enter shows the links again.")
 		f.watched(t)
+		settle()
 		c.press(t, "\n")
 		settle()
 		if strings.Count(c.String(), links) != 2 || f.get("opened") != "" {

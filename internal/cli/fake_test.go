@@ -21,6 +21,9 @@ import (
 
 const sample = "https://example.com/o/x"
 
+// shortPause replaces enterPause. It is much longer than the time between two keys of a test, also on a slow machine.
+const shortPause = time.Second
+
 func TestMain(m *testing.M) {
 	if dir := os.Getenv("CJ_FAKE"); dir != "" {
 		switch filepath.Base(os.Args[0]) {
@@ -29,6 +32,7 @@ func TestMain(m *testing.M) {
 		}
 		if os.Getenv("CJ_CHILD") != "" {
 			watchInterval = 50 * time.Millisecond
+			enterPause = shortPause
 			if os.Getenv("CJ_FAULT") == "slow-probe" {
 				probeLimit = 3 * time.Second
 			}
@@ -99,6 +103,9 @@ func fake(dir string, args []string) int {
 			write("unexpected", "open in the process group of the terminal")
 		}
 		pause("open")
+		if strings.Count(read("calls"), "-na ") > 1 {
+			pause("reopen")
+		}
 		if fault == "no-browser" {
 			return 1
 		}

@@ -41,7 +41,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 | Enter during a session, also held down or before the editor is ready | One new window, none before the editor is ready. A line with text does nothing | `TestReopenBrowser` |
 | Enter during a session, then Ctrl+C and an answer | The session does not take the answer to the question about the code | `TestReopenBrowser` |
 | The session runs in the background of the shell | It does not read the terminal, because macOS would stop it together with the ports | `TestReopenBrowser` |
-| `--browser none` | Only the printed link. No browser starts | `TestBrowser` |
+| `--browser none` | Only the printed link. No browser starts | `TestBrowser`, `TestReopenBrowser` |
 | The browser is not installed | A warning with its name. No other browser starts and the session continues | `TestBrowser` |
 | Ctrl+C while the browser starts | The session ends without a warning about the browser | `TestBrowser` |
 | No `--browser` | `CLONEJAIL_BROWSER`, then the default browser of macOS. An unsupported or unknown one is replaced by Chrome with a message, never opened without the option for a private window | `TestDefaultBrowser`, `TestDoctorBrowser` |
@@ -70,7 +70,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 | `update` without consent or with a failed build | The current image stays | `TestUpdate` |
 | `doctor` without the command, service or image | A hint, status 1 and no command that changes something | `TestDoctor` |
 | VM output with control characters, an imitated question, the complete token in a line or an endless line | Filter, prefix, token replaced, limit, no wrapping in the terminal | `TestVMLog`, `TestScreen`, `TestLogOfSession` |
-| The VM ends on its own | Close the ports, keep the code | `TestVMStops` |
+| The VM ends on its own, also while Enter opens the browser again | Close the ports, keep the code | `TestVMStops` |
 
 ## Real Apple VMs
 

@@ -120,7 +120,7 @@ func (s session) serve(ctx context.Context) error {
 	if err := s.openBrowser(ctx, link); err != nil {
 		return err
 	}
-	defer s.onEnter(ctx, func() {
+	defer s.onEnter(ctx, func(ctx context.Context) {
 		fmt.Fprint(s.out, block)
 		if err := s.openBrowser(ctx, link); err != nil {
 			s.out.warn("Cannot open the editor again: %v. Use the link in a private window.", err)
