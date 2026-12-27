@@ -94,6 +94,15 @@ func TestBrowser(t *testing.T) {
 		f.status(t, f.current(sample), active)
 		f.keep(t, c)
 	})
+	t.Run("does not return", func(t *testing.T) {
+		f := setup(t, "hang-browser")
+		c := f.working(t, sample, "--browser", "firefox", "--port", port)
+		c.expect(t, "Cannot open Firefox")
+		f.watched(t)
+		f.opened(t) // no second attempt
+		f.status(t, f.current(sample), active)
+		f.keep(t, c)
+	})
 	t.Run("Ctrl+C while it starts", func(t *testing.T) {
 		f := setup(t, "hang-open")
 		c := f.console(t, sample, "--port", port)
