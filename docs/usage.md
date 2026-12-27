@@ -96,7 +96,8 @@ Safari itself is not supported, because it has no documented option for a privat
 
 Closing the browser does not end the session. To return, press Enter in the terminal of the session. clonejail shows the links again
 and opens a new private window in the same browser. With `--browser none` it only shows the links.
-Enter does nothing in the first two seconds after the editor opens or after the last Enter, so a key that is held down opens one window.
+Enter does nothing in the first two seconds after the editor opens or after the last line typed in the terminal,
+so a key that is held down opens one window.
 Changes that were not saved before the browser was closed can be lost.
 
 ## Editor

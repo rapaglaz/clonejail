@@ -126,6 +126,7 @@ func (s session) onEnter(ctx context.Context, action func(context.Context)) (sto
 	}
 	tty, err := syscall.Open("/dev/tty", syscall.O_RDONLY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
 	if err != nil {
+		s.out.warn("Enter does not work in this session: %v", err)
 		return func() {}
 	}
 	// In the background, macOS stops a process that reads or discards keys, and the ports would stop with it.
@@ -150,16 +151,18 @@ func (s session) onEnter(ctx context.Context, action func(context.Context)) (sto
 				continue
 			}
 			// The terminal gives one whole line, or an error when there is none.
-			if n, err := syscall.Read(tty, line); err == nil && string(line[:n]) == "\n" {
-				// A key that is held down is one request, so each repetition starts the pause again.
-				if time.Since(last) >= enterPause {
-					action(ctx)
-				}
-				if foreground() {
-					discardKeys(uintptr(tty))
-				}
-				last = time.Now()
+			n, err := syscall.Read(tty, line)
+			if err != nil {
+				continue
 			}
+			if string(line[:n]) == "\n" && time.Since(last) >= enterPause {
+				action(ctx)
+			}
+			// Pasted lines and a key that is held down are one request, so each line starts the pause again.
+			if foreground() {
+				discardKeys(uintptr(tty))
+			}
+			last = time.Now()
 		}
 	}()
 	return func() { cancel(); <-ended }

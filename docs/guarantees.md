@@ -38,7 +38,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 | A token in process arguments or a reusable redirect | Pass the token by environment to the VM. Each opening of the browser gets a new address that redirects once | `TestSession`, `TestBrowser`, `TestReopenBrowser` |
 | The browser never asks for the redirect | Its port closes after 30 seconds, the session continues | `TestRedirectLimit` |
 | The editor opens in a normal window | Pass the option for a private window to each browser, also when Enter opens it again | `TestBrowser`, `TestReopenBrowser` |
-| Enter during a session, also held down or before the editor is ready | One new window, and the next one only after two seconds without Enter. None before the editor is ready. A line with text does nothing | `TestReopenBrowser` |
+| Enter during a session, also held down, in pasted text or before the editor is ready | One new window, and the next one only after two seconds without a new line in the terminal. None before the editor is ready. A line with text opens nothing and starts the pause again | `TestReopenBrowser` |
 | Enter during a session, then Ctrl+C and an answer | The session does not take the answer to the question about the code | `TestReopenBrowser` |
 | The session runs in the background of the shell | It does not read the terminal, because macOS would stop it together with the ports | `TestReopenBrowser` |
 | `--browser none` | Only the printed link. No browser starts | `TestBrowser`, `TestReopenBrowser` |
@@ -71,7 +71,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 | `update` without consent or with a failed build | The current image stays | `TestUpdate` |
 | `doctor` without the command, service or image | A hint, status 1 and no command that changes something | `TestDoctor` |
 | VM output with control characters, an imitated question, the complete token in a line or an endless line | Filter, prefix, token replaced, limit, no wrapping in the terminal | `TestVMLog`, `TestScreen`, `TestLogOfSession` |
-| The VM ends on its own, also while Enter opens the browser again | Close the ports, keep the code | `TestVMStops` |
+| The VM ends on its own, also while Enter opens the browser again | Close the ports, keep the code. If the first `open` of a session hangs, this can take about 30 seconds longer | `TestVMStops` |
 
 ## Real Apple VMs
 

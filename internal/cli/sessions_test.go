@@ -120,13 +120,18 @@ func (f fixture) console(t *testing.T, args ...string) *console {
 
 func inTerminal(t *testing.T, program string, args ...string) *console {
 	t.Helper()
+	return startConsole(t, &syscall.SysProcAttr{Setsid: true, Setctty: true}, program, args...)
+}
+
+func startConsole(t *testing.T, attr *syscall.SysProcAttr, program string, args ...string) *console {
+	t.Helper()
 	master, tty := openTerminal(t)
 	defer tty.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	c := &console{cmd: exec.CommandContext(ctx, program, args...), master: master, closed: make(chan struct{})}
 	c.cmd.Env = append(os.Environ(), "CJ_CHILD=1")
 	c.cmd.Stdin, c.cmd.Stdout, c.cmd.Stderr = tty, tty, tty
-	c.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
+	c.cmd.SysProcAttr = attr
 	if err := c.cmd.Start(); err != nil {
 		t.Fatal(err)
 	}

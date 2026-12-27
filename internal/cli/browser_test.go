@@ -227,6 +227,7 @@ func TestReopenBrowser(t *testing.T) {
 		c := f.working(t, sample, "--browser", "firefox", "--port", freePort(t))
 		first := f.get("opened")
 		f.watched(t)
+		settle() // otherwise the pause after the start would hide the line
 		c.press(t, "x\n")
 		settle()
 		if got := strings.Count(f.get("calls"), window); got != 1 {
@@ -287,19 +288,44 @@ func TestReopenBrowser(t *testing.T) {
 		}
 		f.keep(t, c)
 	})
-	t.Run("before the editor is ready", func(t *testing.T) {
+	for _, test := range []struct{ name, keys string }{
+		{"before the editor is ready", "\n"},
+		// The session reads ten lines in a second, so without a new pause the empty line would be read after the first one.
+		{"pasted before the editor is ready", strings.Repeat("x\n", 20) + "\n"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := setup(t, "")
+			c := f.console(t, sample, "--browser", "firefox", "--port", freePort(t))
+			f.wait(t, "socket")
+			c.press(t, test.keys)
+			f.editor(t)
+			f.wait(t, "opened")
+			f.watched(t)
+			time.Sleep(3 * time.Second) // longer than reading each pasted line
+			if got := strings.Count(f.get("calls"), window); got != 1 {
+				t.Errorf("%d windows", got)
+			}
+			f.keep(t, c)
+		})
+	}
+	t.Run("no controlling terminal", func(t *testing.T) {
 		f := setup(t, "")
-		c := f.console(t, sample, "--browser", "firefox", "--port", freePort(t))
-		f.wait(t, "socket")
-		c.press(t, "\n")
+		exe, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := startConsole(t, &syscall.SysProcAttr{Setsid: true}, exe, sample, "--browser", "firefox", "--port", freePort(t))
 		f.editor(t)
 		f.wait(t, "opened")
 		f.watched(t)
-		settle()
+		c.expect(t, "Enter does not work in this session: ")
+		f.watched(t) // the session continues
 		if got := strings.Count(f.get("calls"), window); got != 1 {
 			t.Errorf("%d windows", got)
 		}
-		f.keep(t, c)
+		c.cmd.Process.Signal(syscall.SIGTERM)
+		c.end(t)
+		f.left(t, "work")
 	})
 	// Reading the terminal in the background stops a process, and then the ports do not answer.
 	t.Run("in the background", func(t *testing.T) {
