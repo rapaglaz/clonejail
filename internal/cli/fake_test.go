@@ -35,6 +35,9 @@ func TestMain(m *testing.M) {
 			if os.Getenv("CJ_FAULT") == "slow-probe" {
 				probeLimit = 3 * time.Second
 			}
+			if os.Getenv("CJ_FAULT") == "silent-editor" {
+				editorLimit = 2 * time.Second
+			}
 			if os.Getenv("CJ_FAULT") == "short-probe-fails" {
 				probeLimit = 5 * time.Second
 			}
