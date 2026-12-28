@@ -84,8 +84,9 @@ node /opt/clonejail/probe.js > /tmp/online || status=$?
 test "$status" = 1
 grep -qx 'FAIL no network interface' /tmp/online
 grep -qx 'FAIL no route to the internet' /tmp/online
-grep -qx 'FAIL no writable root disk' /tmp/online
-grep -qx 'FAIL no access to the log on the Mac' /tmp/online
+grep -qx 'ok   no writable root disk' /tmp/online
+grep -qx 'ok   no access to the log on the Mac' /tmp/online
+echo 'root disk and log on the Mac closed'
 mkdir /tmp/tools
 cat >/tmp/tools/git <<'GIT'
 #!/bin/sh
@@ -124,6 +125,10 @@ for manager in npm pnpm bun bun-locked bun-legacy; do
     /opt/clonejail/fetch.sh https://example.com/o/fixture
     test ! -e repo/marker
     test ! -e repo/hook
+    # The caches need the volume while the package manager runs, but not afterwards
+    test ! -e /work/.cache
+    # pnpm keeps a small file with its state in the home directory, which is no cache
+    test -z "$(find ~ -type f -not -path "$HOME/.local/state/*")"
     case "$manager" in
         npm) test -f repo/package-lock.json ;;
         pnpm) test -f repo/pnpm-lock.yaml ;;
@@ -208,10 +213,9 @@ func TestAppleDownload(t *testing.T) {
 	// The same VM must first reach the same server without guard.sh.
 	const before = `test "$(curl -fsS --retry 8 --retry-connrefused --retry-delay 1 --max-time 2 "$1")" = control
 exec /opt/clonejail/guard.sh sh -ec "$2" sh "$1"`
-	out := run("fetch", "--user", "root", "--cap-add", "CHOWN", "--cap-add", "NET_ADMIN", "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "SETPCAP",
-		imageTag(), "sh", "-ec", before, "sh", "http://192.168.64.1:"+port+"/", download)
+	out := run("fetch", append(slices.Clone(downloadOptions), imageTag(), "sh", "-ec", before, "sh", "http://192.168.64.1:"+port+"/", download)...)
 	for _, want := range []string{
-		"registry accessible, Mac blocked", "documentation ranges blocked",
+		"registry accessible, Mac blocked", "documentation ranges blocked", "root disk and log on the Mac closed",
 		"npm skipped postinstall", "pnpm skipped postinstall", "pnpm skipped the hook file",
 		"bun skipped postinstall", "bun-locked skipped postinstall", "bun-legacy skipped postinstall",
 		"bun created a flat node_modules", "installation skipped on request",
@@ -225,8 +229,29 @@ exec /opt/clonejail/guard.sh sh -ec "$2" sh "$1"`
 	if err := s.remove(t.Context(), "fetch"); err != nil {
 		t.Fatal(err)
 	}
+	// The output on the Mac has a limit, but the command continues and its status counts.
+	const flood = `head -c 30000000 /dev/zero | tr '\0' x; echo finished >/work/flood; exit 7`
+	err := s.launch(t.Context(), "fetch", 2*time.Minute, io.Discard, append(slices.Clone(downloadOptions), "--entrypoint", scripts+"guard.sh", imageTag(), "sh", "-c", flood)...)
+	var ended *exec.ExitError
+	if !errors.As(err, &ended) || ended.ExitCode() != 7 {
+		t.Fatalf("the status of the command is lost: %v", err)
+	}
+	if saved := s.must(t, "logs", s.name("fetch")); len(saved) < 10<<20 || len(saved) > 10<<20+1000 || !strings.Contains(saved, "CLONEJAIL_SKIPPED the rest of the output") {
+		t.Fatalf("%d bytes in the log on the Mac", len(saved))
+	}
+	if err := s.remove(t.Context(), "fetch"); err != nil {
+		t.Fatal(err)
+	}
+	t.Log("output on the Mac limited, status kept")
 	// Positive control for the marker files, only in the VM without a network.
-	const control = `for manager in npm pnpm bun; do
+	const control = `test -f /work/flood
+# This VM has neither the read-only root disk nor another user for the main process, so the probe must refuse it.
+status=0
+node /opt/clonejail/probe.js >/tmp/probe || status=$?
+test "$status" = 1
+grep -qx 'FAIL no writable root disk' /tmp/probe
+grep -qx 'FAIL no access to the log on the Mac' /tmp/probe
+for manager in npm pnpm bun; do
     cd "/work/$manager"
     test ! -e marker
     "$manager" run postinstall

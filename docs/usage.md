@@ -30,7 +30,7 @@ is printed. `open` does not repeat the installation. Download the repository aga
 During the download Bun ignores the project's `bunfig.toml` and `.env` files, so a private registry or `minimumReleaseAge` there
 has no effect. It always creates a flat `node_modules`, also if the project uses the isolated linker.
 In the offline editor you can use `bun run` and `bun test` with the project's configuration. Do not run `bun install` there:
-it can replace the flat `node_modules` and then fail, because the cache of Bun stayed in the deleted download VM.
+it can replace the flat `node_modules` and then fail, because the cache of Bun is deleted after the download.
 
 ### Native modules
 

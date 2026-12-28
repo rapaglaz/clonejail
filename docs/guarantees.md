@@ -76,13 +76,15 @@ of the installed Apple container and the local image. CI runs only the first gro
 | The command that shows the log of the editor fails | A warning, the session continues | `TestLogOfSession`, `TestAppleSession` |
 | The probe has not passed | The editor server does not start | `TestSession`, `TestFailures` |
 | Hostile code fills the disk of the Mac from the editor VM | The main process has its own user, `/tmp` and the home directory have a size limit, and the kernel is silent | `TestSession`, `TestAppleSession` |
+| Hostile code fills the disk of the Mac from the download VM | The root disk is read-only, `/work`, `/tmp` and the home directory have a size limit, the output on the Mac ends after 10 MB, and the kernel is silent. The download continues after the limit of the output, and its status counts | `TestSession`, `TestAppleDownload` |
 | The VM ends on its own | Close the ports, keep the code. If `open` hangs, this can take about 30 seconds longer | `TestVMStops` |
 
 ## Real Apple VMs
 
 `TestAppleDownload` checks the same test server on the Mac before and after the firewall rules.
-The registry must remain reachable and the ranges for documentation must be refused. The probe must detect an internet route, a writable root disk
-and access to the log on the Mac in this VM, because it has no protection against the last two.
+The registry must remain reachable and the ranges for documentation must be refused. The probe must detect an internet route in this VM,
+but no writable root disk and no access to the log on the Mac. A command that writes 30 MB must finish, leave about 10 MB on the Mac
+and keep its status. The caches of the package managers must be deleted, and none may be in the home directory.
 The test substitutes a local fixture for Git and runs the image's fetch script with npm, pnpm and Bun.
 Each manager must create its lockfile without creating the postinstall marker. pnpm must not run `.pnpmfile.mjs`.
 Bun must install a local dependency with only one of `packageManager`, `bun.lock` or `bun.lockb`. It must leave the
@@ -91,7 +93,7 @@ It must create a flat `node_modules` in a workspace whose `bunfig.toml` asks for
 With `--no-install` the project that got a lockfile from npm before must stay without one.
 A damaged lockfile, including `bun.lockb`, must keep the code. A failed clone must be an error, and so must a pull request that cannot be fetched or checked out after the clone, also with `--no-install`.
 
-In a separate offline VM, running each postinstall script explicitly must create its marker. Without the protection,
+In a separate offline VM without these protections, the probe must detect a writable root disk, access to the log on the Mac. There, running each postinstall script explicitly must create its marker. Without the protection,
 pnpm must run its hook and Bun must run the scanner even with `--ignore-scripts`. A test with `bun test` must read
 the dependency from the flat `node_modules` of the download VM. `bun pm trust` must compile a native module without a network,
 and so must `npm rebuild` if the package is already trusted and the project turns off its scripts.

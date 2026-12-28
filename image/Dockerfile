@@ -20,7 +20,7 @@ RUN arch="$(dpkg --print-architecture)"; \
     && code --version
 
 # The mode is set here, because the umask of clonejail makes the files private to their owner
-COPY --chmod=755 bridge.js fetch.sh guard.sh probe.js start.sh /opt/clonejail/
+COPY --chmod=755 bridge.js fetch.sh guard.sh limit.sh probe.js start.sh /opt/clonejail/
 # bridge: the user of the main process in the editor VM. Only this user can write to the directory of the sockets.
 RUN useradd --system --no-create-home bridge \
     && install -d -o node -g node /work \
