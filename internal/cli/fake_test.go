@@ -35,6 +35,9 @@ func TestMain(m *testing.M) {
 			if os.Getenv("CJ_FAULT") == "slow-probe" {
 				probeLimit = 3 * time.Second
 			}
+			if os.Getenv("CJ_FAULT") == "short-probe-fails" {
+				probeLimit = 5 * time.Second
+			}
 			if os.Getenv("CJ_FAULT") == "short-fetch" {
 				downloadLimit = 5 * time.Second
 			}
@@ -127,9 +130,13 @@ func fake(dir string, args []string) int {
 		}
 		write("ended", stage)
 	}
-	if fault == "helper" {
+	if script := map[string]string{
+		"helper-silent": "exec /bin/sleep 60",
+		"helper-slow":   "while echo x; do /bin/sleep 0.1; done",
+		"helper-fast":   "exec /usr/bin/yes",
+	}[fault]; script != "" {
 		// Like a process in the background that inherits the output and stays longer than the command.
-		helper := exec.Command("/bin/sleep", "60")
+		helper := exec.Command("/bin/sh", "-c", script)
 		helper.Stdout, helper.Stderr = os.Stdout, os.Stderr
 		if err := helper.Start(); err != nil {
 			panic(err)
@@ -317,6 +324,11 @@ func fake(dir string, args []string) int {
 		pause("probe")
 		flood("probe")
 		short("probe")
+		if fault == "short-probe-fails" {
+			short("probe-fails")
+			fmt.Println("FAIL no host directories")
+			return 1
+		}
 		if read("token") != "" {
 			write("unexpected", "editor before the end of the probe")
 		}

@@ -112,7 +112,7 @@ func TestSilentLog(t *testing.T) {
 			t.Error(err)
 			return
 		}
-		output.wait(ctx, cmd.Run(), false, log)
+		output.wait(ctx, ctx, cmd.Run(), log)
 	}()
 	<-w.blocked
 	cancel()

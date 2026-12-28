@@ -33,6 +33,8 @@ const (
 	outputDelay = time.Second
 	// longer than outputDelay, so that only a stopped terminal reaches it
 	logLimit = 2 * time.Second
+	// the most that a pipe of macOS can hold
+	pipeSize = 64 << 10
 )
 
 var missing = errors.New("resource missing")
@@ -59,7 +61,7 @@ func (s session) container(session context.Context, limit time.Duration, out io.
 	}
 	err = cmd.Run()
 	// The limit is only for the command. Its output can wait longer, because a stopped terminal says nothing about the result.
-	return output.wait(session, errors.Join(err, ctx.Err()), ctx.Err() != nil, log)
+	return output.wait(session, ctx, errors.Join(err, ctx.Err()), log)
 }
 
 // output copies what a command writes. os/exec could do it too, but it gives up one second after the end of the command, also
@@ -106,15 +108,22 @@ func closeAll(files []*os.File) {
 	}
 }
 
-// copy has a limit for each read after the end of the command, because another process can still hold the pipe. The time in
-// which a stopped terminal blocks a write does not count, so nothing of the output is lost.
+// copy ends after the command, although another process can still hold the pipe and write to it. What the command itself wrote is
+// then in the pipe, so its size is one limit. The other one is the time of waiting for more. The time in which a stopped
+// terminal blocks a write does not count, so nothing of the command is lost.
 func (o *output) copy(to io.Writer, r *os.File) {
 	defer r.Close()
-	for buf := make([]byte, 32<<10); ; {
-		if o.ended.Load() {
-			r.SetReadDeadline(time.Now().Add(outputDelay))
+	size, wait := pipeSize, outputDelay
+	for buf := make([]byte, 32<<10); size > 0 && wait > 0; {
+		ended, started := o.ended.Load(), time.Now()
+		if ended {
+			r.SetReadDeadline(started.Add(wait))
 		}
 		n, err := r.Read(buf)
+		if ended {
+			size -= n
+			wait -= time.Since(started)
+		}
 		if n > 0 {
 			to.Write(buf[:n])
 		}
@@ -124,9 +133,9 @@ func (o *output) copy(to io.Writer, r *os.File) {
 	}
 }
 
-// wait follows the end of the command. The output has the reason of a failure, so it is worth waiting for. Only after an
-// interruption or at the limit the removal of the VM is more important, for example when the terminal is stopped with Ctrl+S.
-func (o *output) wait(session context.Context, err error, interrupted bool, log *vmLog) error {
+// wait follows the end of the command. After a success the output can wait for a stopped terminal until the session ends. The output
+// of a failure has the reason, but a VM can still run, so it waits only until the limit of the command, which ctx has.
+func (o *output) wait(session, ctx context.Context, err error, log *vmLog) error {
 	o.ended.Store(true)
 	closeAll(o.writers)
 	for _, r := range o.readers {
@@ -135,11 +144,13 @@ func (o *output) wait(session context.Context, err error, interrupted bool, log 
 	if log == nil {
 		<-o.copied
 	} else {
-		if !interrupted {
-			select {
-			case <-o.copied:
-			case <-session.Done():
-			}
+		end := session.Done()
+		if err != nil {
+			end = ctx.Done()
+		}
+		select {
+		case <-o.copied:
+		case <-end:
 		}
 		select {
 		case <-o.copied:

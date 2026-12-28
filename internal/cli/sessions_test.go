@@ -410,29 +410,61 @@ func TestFailureInStoppedTerminal(t *testing.T) {
 	f.left(t)
 }
 
-// Its result must not wait for a process that only inherited the output.
+// A VM that is not isolated must not wait for the terminal longer than for the check.
+func TestFailedProbeInStoppedTerminal(t *testing.T) {
+	f := setup(t, "short-probe-fails")
+	c := f.console(t, sample, "--port", freePort(t))
+	f.wait(t, "waiting")
+	c.onlyCtrlQ(t)
+	c.press(t, "\x13")
+	time.Sleep(100 * time.Millisecond)
+	write(f.dir+"/stopped-terminal", "yes")
+	f.wait(t, "ended")
+	f.left(t, "vm", "work")
+	s := f.current(sample)
+	for deadline := time.Now().Add(15 * time.Second); f.has(s, "vm"); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the VM stays while the terminal is stopped\n" + f.get("calls"))
+		}
+	}
+	if strings.Contains(c.String(), "VM deleted") {
+		t.Fatal("control: the terminal was not stopped")
+	}
+	c.press(t, "\x11")
+	if status := c.end(t); status != 1 || !strings.Contains(c.String(), "isolation check failed") || f.get("token") != "" {
+		t.Fatal(status, c)
+	}
+	f.left(t, "work")
+	f.status(t, s, saved)
+}
+
+// The result of a command must not wait for a process that only inherited the output, also when that one writes.
 func TestHelperProcess(t *testing.T) {
-	for _, name := range []string{"command", "log of a VM"} {
-		t.Run(name, func(t *testing.T) {
-			setup(t, "helper")
-			var text strings.Builder
-			var out io.Writer = &text
-			s := session{out: newScreen(io.Discard)}
-			if name != "command" {
-				out = &vmLog{out: newScreen(&text)}
-			}
-			// The limit is only for a failed test. The program has none after a successful command.
-			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
-			defer cancel()
-			started := time.Now()
-			err := s.container(ctx, short, out, "system", "status", "--format", "json")
-			if took := time.Since(started); err != nil || took > 5*time.Second {
-				t.Fatalf("%v after %s", err, took)
-			}
-			if !strings.Contains(text.String(), `{"status":"running"}`) {
-				t.Fatalf("output %q", text.String())
-			}
-		})
+	for _, helper := range []string{"silent", "slow", "fast"} {
+		for _, name := range []string{"command", "log of a VM"} {
+			t.Run(helper+" "+name, func(t *testing.T) {
+				setup(t, "helper-"+helper)
+				var text strings.Builder
+				var out io.Writer = &text
+				s := session{out: newScreen(io.Discard)}
+				if name != "command" {
+					out = &vmLog{out: newScreen(&text)}
+				}
+				ended := make(chan error, 1)
+				go func() { ended <- s.container(t.Context(), short, out, "system", "status", "--format", "json") }()
+				select {
+				case err := <-ended:
+					if err != nil {
+						t.Fatal(err)
+					}
+				case <-time.After(5 * time.Second):
+					t.Fatal("waits for the other process")
+				}
+				if !strings.Contains(text.String(), `{"status":"running"}`) {
+					t.Fatalf("output of the command is missing in %d bytes", text.Len())
+				}
+			})
+		}
 	}
 }
 
