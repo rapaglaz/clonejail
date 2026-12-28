@@ -11,6 +11,8 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -27,53 +29,140 @@ type session struct {
 
 const (
 	short = 10 * time.Second
-	// longer than WaitDelay, so that the command itself has ended
+	// for a command that does not stop and for another process that keeps its output open
+	outputDelay = time.Second
+	// longer than outputDelay, so that only a stopped terminal reaches it
 	logLimit = 2 * time.Second
+	// the most that a pipe of macOS can hold
+	pipeSize = 64 << 10
 )
 
 var missing = errors.New("resource missing")
 
-func (s session) container(ctx context.Context, limit time.Duration, out io.Writer, args ...string) error {
-	ctx, cancel := context.WithTimeout(ctx, limit)
+func (s session) container(session context.Context, limit time.Duration, out io.Writer, args ...string) error {
+	ctx, cancel := context.WithTimeout(session, limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "container", args...)
 	// The second Ctrl+C must not interrupt a removal.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	cmd.WaitDelay = time.Second
+	cmd.WaitDelay = outputDelay
 	if slices.Contains(args, "CLONEJAIL_TOKEN") {
 		cmd.Env = append(os.Environ(), "CLONEJAIL_TOKEN="+s.token)
 	}
-	cmd.Stdout, cmd.Stderr = out, terminal{s.out}
-	if log, ok := out.(*vmLog); ok {
-		// The VM writes to both streams.
-		cmd.Stderr = log
-		return errors.Join(runLogged(ctx, cmd, log), ctx.Err())
+	log, _ := out.(*vmLog)
+	messages := io.Writer(terminal{s.out})
+	if log != nil {
+		messages = log // the VM writes to both streams
 	}
-	return errors.Join(cmd.Run(), ctx.Err())
+	output, err := copyTo(cmd, out, messages)
+	if err != nil {
+		return err
+	}
+	err = cmd.Run()
+	// The limit is only for the command. Its output can wait longer, because a stopped terminal says nothing about the result.
+	return output.wait(session, ctx, errors.Join(err, ctx.Err()), log)
 }
 
-// runLogged gives up the log when the terminal is stopped, for example with Ctrl+S. WaitDelay is not enough, because
-// Run also waits for a write that is blocked, and the VM would stay until somebody continues the terminal.
-func runLogged(ctx context.Context, cmd *exec.Cmd, log *vmLog) error {
-	ended := make(chan error, 1)
+// output copies what a command writes. os/exec could do it too, but it gives up one second after the end of the command, also
+// when that was successful. Then a stopped terminal looks like a failed download.
+type output struct {
+	readers, writers []*os.File
+	ended            atomic.Bool // the command, not the output
+	copied           chan struct{}
+}
+
+func copyTo(cmd *exec.Cmd, stdout, stderr io.Writer) (*output, error) {
+	o := &output{copied: make(chan struct{})}
+	var copies sync.WaitGroup
+	pipe := func(to io.Writer) (*os.File, error) {
+		r, w, err := os.Pipe()
+		if err != nil {
+			return nil, err
+		}
+		o.readers, o.writers = append(o.readers, r), append(o.writers, w)
+		copies.Go(func() { o.copy(to, r) })
+		return w, nil
+	}
+	w, err := pipe(stdout)
+	cmd.Stdout, cmd.Stderr = w, w
+	// A single pipe for the same writer keeps the order of the lines.
+	if err == nil && stderr != stdout {
+		w, err = pipe(stderr)
+		cmd.Stderr = w
+	}
+	if err != nil {
+		closeAll(o.writers)
+		return nil, err
+	}
 	go func() {
-		err := cmd.Run()
-		log.close()
-		ended <- err
+		copies.Wait()
+		close(o.copied)
 	}()
-	select {
-	case err := <-ended:
-		return err
-	case <-ctx.Done():
+	return o, nil
+}
+
+func closeAll(files []*os.File) {
+	for _, f := range files {
+		f.Close()
 	}
-	select {
-	case err := <-ended:
-		return err
-	case <-time.After(logLimit):
-		log.silent.Store(true)
-		return nil // the caller adds the error of the context
+}
+
+// copy ends after the command, although another process can still hold the pipe and write to it. What the command itself wrote is
+// then in the pipe, so its size is one limit. The other one is the time of waiting for more. The time in which a stopped
+// terminal blocks a write does not count, so nothing of the command is lost.
+func (o *output) copy(to io.Writer, r *os.File) {
+	defer r.Close()
+	size, wait := pipeSize, outputDelay
+	for buf := make([]byte, 32<<10); size > 0 && wait > 0; {
+		ended, started := o.ended.Load(), time.Now()
+		if ended {
+			r.SetReadDeadline(started.Add(wait))
+		}
+		n, err := r.Read(buf)
+		if ended {
+			size -= n
+			wait -= time.Since(started)
+		}
+		if n > 0 {
+			to.Write(buf[:n])
+		}
+		if err != nil {
+			return
+		}
 	}
+}
+
+// wait follows the end of the command. After a success the output can wait for a stopped terminal until the session ends. The output
+// of a failure has the reason, but a VM can still run, so it waits only until the limit of the command, which ctx has.
+func (o *output) wait(session, ctx context.Context, err error, log *vmLog) error {
+	o.ended.Store(true)
+	closeAll(o.writers)
+	for _, r := range o.readers {
+		r.SetReadDeadline(time.Now().Add(outputDelay)) // for a read that has already begun
+	}
+	if log == nil {
+		<-o.copied
+	} else {
+		end := session.Done()
+		if err != nil {
+			end = ctx.Done()
+		}
+		select {
+		case <-o.copied:
+		case <-end:
+		}
+		select {
+		case <-o.copied:
+			log.close()
+		case <-time.After(logLimit):
+			log.silent.Store(true)
+		}
+	}
+	if err == nil {
+		err = session.Err()
+	}
+	return err
 }
 
 func (s session) name(role string) string { return "clonejail-" + s.owner + "-" + role }

@@ -19,7 +19,10 @@ import (
 	"time"
 )
 
-const sample = "https://example.com/o/x"
+const (
+	sample     = "https://example.com/o/x"
+	shortLines = 300 // more than a terminal can hold, less than a pipe
+)
 
 func TestMain(m *testing.M) {
 	if dir := os.Getenv("CJ_FAKE"); dir != "" {
@@ -31,6 +34,12 @@ func TestMain(m *testing.M) {
 			watchInterval = 50 * time.Millisecond
 			if os.Getenv("CJ_FAULT") == "slow-probe" {
 				probeLimit = 3 * time.Second
+			}
+			if os.Getenv("CJ_FAULT") == "short-probe-fails" {
+				probeLimit = 5 * time.Second
+			}
+			if os.Getenv("CJ_FAULT") == "short-fetch" {
+				downloadLimit = 5 * time.Second
 			}
 			if slices.Contains([]string{"idle-browser", "hang-browser"}, os.Getenv("CJ_FAULT")) {
 				redirectLimit = 2 * time.Second
@@ -106,6 +115,33 @@ func fake(dir string, args []string) int {
 		}
 		write("flooded", stage)
 		hang()
+	}
+	// Writes less than one pipe can hold, so the command can end while the terminal is stopped.
+	short := func(stage string) {
+		if fault != "short-"+stage {
+			return
+		}
+		write("waiting", stage)
+		for read("stopped-terminal") == "" {
+			time.Sleep(10 * time.Millisecond)
+		}
+		for range shortLines {
+			fmt.Println("short " + strings.Repeat("x", 100))
+		}
+		write("ended", stage)
+	}
+	if script := map[string]string{
+		"helper-silent": "exec /bin/sleep 60",
+		"helper-slow":   "while echo x; do /bin/sleep 0.1; done",
+		"helper-fast":   "exec /usr/bin/yes",
+	}[fault]; script != "" {
+		// Like a process in the background that inherits the output and stays longer than the command.
+		helper := exec.Command("/bin/sh", "-c", script)
+		helper.Stdout, helper.Stderr = os.Stdout, os.Stderr
+		if err := helper.Start(); err != nil {
+			panic(err)
+		}
+		write(fmt.Sprintf("pid-%d", helper.Process.Pid), "")
 	}
 	last := args[len(args)-1]
 	if filepath.Base(os.Args[0]) == "open" {
@@ -225,6 +261,12 @@ func fake(dir string, args []string) int {
 		}
 		pause(role)
 		flood(role)
+		short(role)
+		if fault == "short-fetch-fails" && role == "fetch" {
+			short("fetch-fails")
+			fmt.Fprintln(os.Stderr, "fatal: the reason")
+			return 1
+		}
 	case call == "volume list --format json" || call == "list --all --format json":
 		if read("probed") != "" || read("list-fault") != "" {
 			switch fault {
@@ -281,6 +323,12 @@ func fake(dir string, args []string) int {
 		write("probed", "yes")
 		pause("probe")
 		flood("probe")
+		short("probe")
+		if fault == "short-probe-fails" {
+			short("probe-fails")
+			fmt.Println("FAIL no host directories")
+			return 1
+		}
 		if read("token") != "" {
 			write("unexpected", "editor before the end of the probe")
 		}
