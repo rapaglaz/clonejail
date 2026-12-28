@@ -801,7 +801,7 @@ func TestSession(t *testing.T) {
 			socket, token := f.editor(t)
 			link := f.wait(t, "opened")
 			calls := f.get("calls")
-			for _, part := range []string{"/run/clonejail/app.sock 127.0.0.1:" + port, "--incognito --new-window", "exec --user node clonejail-" + f.get("owner") + "-vm node /opt/clonejail/probe.js", "exec -d --user node -e CLONEJAIL_TOKEN clonejail-" + f.get("owner") + "-vm /opt/clonejail/start.sh repo\n"} {
+			for _, part := range []string{"/run/clonejail/app.sock 127.0.0.1:" + port, "--incognito --new-window", "exec --user node clonejail-" + f.get("owner") + "-vm node /opt/clonejail/probe.js", "exec -d --user node -e CLONEJAIL_TOKEN clonejail-" + f.get("owner") + "-vm setpriv --no-new-privs /opt/clonejail/start.sh repo\n"} {
 				if !strings.Contains(calls, part) {
 					t.Fatal(part, calls)
 				}

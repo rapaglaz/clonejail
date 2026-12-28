@@ -428,6 +428,23 @@ grep -qxF 'ok   no access to the log on the Mac' /tmp/unclear`
 	}
 }
 
+// All programs that the editor starts inherit no_new_privs, and none of them can remove it.
+func (s session) checkPrivileges(t *testing.T) {
+	t.Helper()
+	// The terminals are children of the server, so the check needs both processes. The brackets keep pgrep from finding this shell.
+	const privileges = `editor="$(pgrep -x code)" || echo "no editor"
+server="$(pgrep -f 'server-main[.]js')" || echo "no server"
+for pid in $editor $server; do
+    grep -qx 'NoNewPrivs:[[:space:]]*1' "/proc/$pid/status" || echo "$(cat "/proc/$pid/comm") without no_new_privs"
+done
+echo checked`
+	if got := s.must(t, "exec", "--user", "node", s.name("vm"), "sh", "-c", privileges); got != "checked\n" {
+		t.Errorf("privileges of the editor: %s", got)
+		return
+	}
+	t.Log("no new privileges for the editor and its server")
+}
+
 // Every Mac has a default browser. This proves that the question to macOS works, the other tests replace the answer.
 func TestAppleDefaultBrowser(t *testing.T) {
 	b, app, ok := systemBrowser(t.Context())
@@ -514,6 +531,7 @@ func TestAppleSession(t *testing.T) {
 	// A usual command that must not cut off the editor.
 	s.must(t, "exec", "--user", "node", vm, "sh", "-c", "find /tmp -mindepth 1 -delete; test -z \"$(ls -A /tmp)\"")
 	s.checkEditor(t, c.String())
+	s.checkPrivileges(t)
 	// The reason why the editor does not start must be in the log.
 	const broken = `mkdir -p /tmp/home/.bashrc
 if HOME=/tmp/home CLONEJAIL_TOKEN=x /opt/clonejail/start.sh repo; then exit 1; fi
