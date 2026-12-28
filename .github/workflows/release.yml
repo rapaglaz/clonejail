@@ -44,7 +44,7 @@ jobs:
           tag="${BASH_REMATCH[1]}"
           git tag "$tag"
           echo "TAG=$tag" >> "$GITHUB_ENV"
-      # Without fish the test of its completion is skipped
+      # Without fish the test of its completion fails in CI
       - name: Install mise and fish
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1

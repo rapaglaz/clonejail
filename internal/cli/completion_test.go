@@ -45,6 +45,10 @@ func shell(t *testing.T, name string, args ...string) string {
 	t.Helper()
 	path, err := exec.LookPath(name)
 	if err != nil {
+		// A skip in CI would hide that nothing tests this completion
+		if os.Getenv("CI") != "" {
+			t.Fatal(name, "is not installed")
+		}
 		t.Skip(name, "is not installed")
 	}
 	dir := t.TempDir()

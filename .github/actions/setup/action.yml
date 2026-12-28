@@ -7,13 +7,12 @@ inputs:
 runs:
   using: composite
   steps:
-    # Without fish the test of its completion is skipped
-    - name: Install mise and fish
+    - name: Install mise
       shell: bash
       env:
         HOMEBREW_NO_AUTO_UPDATE: 1
         HOMEBREW_NO_INSTALL_CLEANUP: 1
-      run: brew install --quiet mise fish
+      run: brew install --quiet mise
     - name: Install the tools of mise.toml
       shell: bash
       env:

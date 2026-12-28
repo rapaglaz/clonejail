@@ -67,6 +67,13 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           cache: test
+      # Only this group has the tests of the completions. They fail in CI without fish.
+      - name: Install fish
+        if: matrix.group == 'other'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+        run: brew install --quiet fish
       - name: Test
         env:
           GROUP: ${{ matrix.group }}
