@@ -27,17 +27,25 @@ dist/clonejail completion zsh >"$data/zsh/site-functions/_clonejail"
 dist/clonejail completion fish >"$data/fish/vendor_completions.d/clonejail.fish"
 '''
 
-[tasks.check]
-description = "Lint and tests, starts no VM"
-depends = ["build"]
+[tasks.lint]
+description = "Check the format and lint the code"
 run = [
   "test -z \"$(gofmt -l .)\"",
   "go vet ./...",
   "go vet -tags apple ./...",
   "shellcheck -S style image/*.sh scripts/*.sh completions/*.bash",
   "shfmt -i 4 -d image/*.sh scripts/*.sh completions/*.bash",
-  "bash scripts/test.sh",
 ]
+
+[tasks.test]
+description = "Tests with fake commands, starts no VM. The name of a group runs only this group"
+run = "bash scripts/test.sh"
+
+# CI runs these three tasks in separate jobs, so a new one belongs in ci.yml too
+[tasks.check]
+description = "Build, lint and tests, starts no VM"
+depends = ["build"]
+run = [{ task = "lint" }, { task = "test" }]
 
 [tasks.fmt]
 description = "Format the code"

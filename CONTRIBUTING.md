@@ -14,7 +14,8 @@ mise run check
 
 | Task | Effect |
 | --- | --- |
-| `mise run check` | Build the program, static checks and tests with fake commands. CI runs the same task |
+| `mise run check` | Build the program, static checks and tests with fake commands. CI runs its parts `build`, `lint` and `test` in separate jobs |
+| `mise run test browser` | Run one group of the tests, for example the one that failed in CI. Without a name it runs all groups |
 | `mise run isolation` | Test the existing image in real Apple VMs. Necessary after changes of the image, VM options, forwarding or cleanup |
 | `mise run fmt` | Format Go and shell files |
 | `mise run changelog:preview` | Print the notes of the next release |

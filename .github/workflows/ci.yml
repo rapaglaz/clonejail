@@ -14,27 +14,85 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# The parts of "mise run check" as separate jobs, so that "Re-run failed jobs" repeats only the part that failed.
+# No job builds the image, because the owner must accept the VS Code Server license first.
 jobs:
+  # The script is the only place with the list, so that CI cannot miss a group
+  groups:
+    name: Find the test groups
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      names: ${{ steps.list.outputs.names }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - id: list
+        run: |
+          names="$(bash scripts/test.sh --list)"
+          echo "names=$names" >> "$GITHUB_OUTPUT"
+
   # On macOS, because the program runs only there
-  check:
-    # The rules of main require a check with this name
-    name: Build and test
+  lint:
+    name: Build and lint
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      # Without fish the test of its completion is skipped
-      - name: Install mise and fish
+      - uses: ./.github/actions/setup
+        with:
+          cache: lint
+      - name: Build
+        run: mise run build
+      - name: Lint
+        run: mise run lint
+
+  test:
+    name: Test (${{ matrix.group }})
+    needs: groups
+    runs-on: macos-latest
+    timeout-minutes: 15
+    strategy:
+      # A failure must not hide the result of the other groups
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.groups.outputs.names) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          cache: test
+      # Only this group has the tests of the completions. They fail in CI without fish.
+      - name: Install fish
+        if: matrix.group == 'cli'
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
           HOMEBREW_NO_INSTALL_CLEANUP: 1
-        run: brew install --quiet mise fish
-      - name: Install the tools of mise.toml
+        run: brew install --quiet fish
+      - name: Test
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: mise install
-      # The owner must accept the VS Code Server license before any image build.
-      - name: Check CLI and scripts without building the image
-        run: mise run check
+          GROUP: ${{ matrix.group }}
+        run: mise run test "$GROUP"
+
+  check:
+    # The rules of main require a check with this name
+    name: Build and test
+    needs: [groups, lint, test]
+    # Without always() a failure would skip this job, and GitHub accepts a skipped job as passed
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require the success of all jobs
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            [[ "$result" == success ]] || exit 1
+          done
