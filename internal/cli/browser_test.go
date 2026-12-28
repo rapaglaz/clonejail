@@ -243,7 +243,6 @@ func TestRedirectLimit(t *testing.T) {
 	f.keep(t, c)
 }
 
-// The name keeps this wait out of the slowest group of scripts/test.sh.
 func TestSystemBrowserLimit(t *testing.T) {
 	f := setup(t, "")
 	t.Setenv("CJ_DEFAULT_BROWSER", "hang")
