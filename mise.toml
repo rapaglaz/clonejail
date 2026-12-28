@@ -9,7 +9,7 @@ description = "Build dist/clonejail"
 run = "go build -trimpath -o dist/clonejail ."
 
 [tasks.install]
-description = "Build, install into ~/.local/bin and install the completions of zsh and fish"
+description = "Build, install into ~/.local/bin and install the completions"
 depends = ["build"]
 # Replace the binary by rename because macOS can kill a running program on overwrite.
 run = '''
@@ -21,9 +21,10 @@ trap 'rm -f "$tmp"' EXIT
 install -m 755 dist/clonejail "$tmp"
 mv -f "$tmp" "$dir/clonejail"
 data="$HOME/.local/share"
-mkdir -p "$data/zsh/site-functions" "$data/fish/vendor_completions.d"
-install -m 644 completions/clonejail.zsh "$data/zsh/site-functions/_clonejail"
-install -m 644 completions/clonejail.fish "$data/fish/vendor_completions.d/clonejail.fish"
+mkdir -p "$data/bash-completion/completions" "$data/zsh/site-functions" "$data/fish/vendor_completions.d"
+dist/clonejail completion bash >"$data/bash-completion/completions/clonejail"
+dist/clonejail completion zsh >"$data/zsh/site-functions/_clonejail"
+dist/clonejail completion fish >"$data/fish/vendor_completions.d/clonejail.fish"
 '''
 
 [tasks.check]
@@ -33,14 +34,14 @@ run = [
   "test -z \"$(gofmt -l .)\"",
   "go vet ./...",
   "go vet -tags apple ./...",
-  "shellcheck -S style image/*.sh scripts/*.sh",
-  "shfmt -i 4 -d image/*.sh scripts/*.sh",
+  "shellcheck -S style image/*.sh scripts/*.sh completions/*.bash",
+  "shfmt -i 4 -d image/*.sh scripts/*.sh completions/*.bash",
   "bash scripts/test.sh",
 ]
 
 [tasks.fmt]
 description = "Format the code"
-run = ["gofmt -w .", "shfmt -i 4 -w image/*.sh scripts/*.sh"]
+run = ["gofmt -w .", "shfmt -i 4 -w image/*.sh scripts/*.sh completions/*.bash"]
 
 [tasks."changelog:preview"]
 description = "Print the notes of the next release without writing files"

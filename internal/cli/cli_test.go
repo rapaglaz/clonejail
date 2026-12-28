@@ -120,6 +120,13 @@ func TestWrongArguments(t *testing.T) {
 		{[]string{"--port", "--no-install", sample}, `Invalid port: "--no-install"`},
 		{[]string{"update", "--force"}, `Unexpected argument: "--force"`},
 		{[]string{"doctor", "x"}, `Unexpected argument: "x"`},
+		{[]string{"completion"}, `Missing shell after: "completion"`},
+		{[]string{"completion", "tcsh"}, `Invalid shell: "tcsh"`},
+		{[]string{"completion", ""}, `Invalid shell: ""`},
+		{[]string{"completion", "zsh", "x"}, `Unexpected argument: "x"`},
+		{[]string{"completion", "zsh", "--port", "3000"}, `Unexpected argument: "--port"`},
+		{[]string{"--browser", "none", "completion", "zsh"}, `Unexpected argument: "--browser"`},
+		{[]string{"completion", "zsh", "--no-install"}, `Unexpected argument: "--no-install"`},
 		// There is only one engine
 		{[]string{"--engine", "docker"}, `Unknown command or option: "--engine"`},
 	} {

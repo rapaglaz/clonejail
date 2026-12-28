@@ -1,4 +1,4 @@
-# Fish completion for clonejail, installed by "mise run install"
+# Fish completion for clonejail, printed by "clonejail completion fish"
 
 # Offers the sessions with one of the given states. It always asks the installed program: running the typed path
 # would execute a file of the current directory before Enter.
@@ -44,10 +44,10 @@ function __clonejail_wants_saved
     set -l words (__clonejail_words); and test (count $words) -eq 1; and contains -- $words[1] open reopen
 end
 
-# The program refuses the options for purge, so nothing can be between the two words.
-function __clonejail_wants_purge
+# The program refuses the options for purge and completion, so nothing can be between the two words.
+function __clonejail_wants_word_of
     set -l words (commandline -opc)
-    test (count $words) -eq 2; and test $words[2] = purge
+    test (count $words) -eq 2; and test $words[2] = $argv[1]
 end
 
 # True when the given option can follow, or when its value is missing. Fish asks this condition for the value too.
@@ -81,11 +81,13 @@ complete -c clonejail -n __fish_is_first_arg -a clean -d 'Remove leftovers, keep
 complete -c clonejail -n __fish_is_first_arg -a purge -d 'Delete one session or all of them with the code'
 complete -c clonejail -n __fish_is_first_arg -a update -d 'Build the image again'
 complete -c clonejail -n __fish_is_first_arg -a doctor -d 'Check the setup, change nothing'
+complete -c clonejail -n __fish_is_first_arg -a completion -d 'Print the completion of a shell'
 complete -c clonejail -n __fish_is_first_arg -a help -d 'Show the help'
 complete -c clonejail -n __fish_is_first_arg -a version -d 'Show the version'
 complete -c clonejail -n __clonejail_wants_saved -a '(__clonejail_sessions saved interrupted)'
-complete -c clonejail -n __clonejail_wants_purge -a '(__clonejail_sessions saved interrupted incomplete)'
-complete -c clonejail -n __clonejail_wants_purge -l all -d 'Delete all sessions with their code'
+complete -c clonejail -n '__clonejail_wants_word_of purge' -a '(__clonejail_sessions saved interrupted incomplete)'
+complete -c clonejail -n '__clonejail_wants_word_of purge' -l all -d 'Delete all sessions with their code'
+complete -c clonejail -n '__clonejail_wants_word_of completion' -a 'bash zsh fish'
 complete -c clonejail -n '__clonejail_wants_option --port' -l port -x -d 'Port of the application'
 complete -c clonejail -n '__clonejail_wants_option --browser' -l browser -x -a 'chrome chrome-beta firefox firefox-dev none' -d 'Browser of the editor'
 complete -c clonejail -n '__clonejail_wants_option --no-install' -l no-install -d 'Skip the dependencies'
