@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -195,10 +196,6 @@ func fake(dir string, args []string) int {
 		if fault != "absent" {
 			fmt.Println(imageTag())
 		}
-	case call == "list --quiet":
-		if fault == "builder" {
-			fmt.Println("buildkit")
-		}
 	case args[0] == "build":
 		for _, file := range []string{"Dockerfile", "guard.sh", "fetch.sh", "limit.sh", "start.sh", "bridge.js", "probe.js"} {
 			if read(filepath.Join(last, file)) == "" {
@@ -208,6 +205,11 @@ func fake(dir string, args []string) int {
 		if fault == "build" {
 			return 1
 		}
+		pause("build-start")
+		if fault == "hang-build" {
+			write("builder-runs", "yes")
+		}
+		pause("build")
 	case args[0] == "builder":
 		if fault == "builder-stays" {
 			return 1
@@ -294,6 +296,13 @@ func fake(dir string, args []string) int {
 			kind = "volumes"
 		}
 		rows := []any{map[string]any{"id": "unrelated", "configuration": map[string]any{"labels": map[string]string{}}}}
+		state := map[string]string{"builder": "running", "builder-stopped": "stopped", "hang-build": "stopped", "hang-build-start": "stopped"}[fault]
+		if read("builder-runs") != "" {
+			state = "running"
+		}
+		if state != "" && kind == "containers" {
+			rows = append(rows, map[string]any{"id": "buildkit", "configuration": map[string]any{"labels": map[string]string{}}, "status": map[string]any{"state": state}})
+		}
 		files, _ := os.ReadDir(kind)
 		for _, file := range files {
 			var labels map[string]string
@@ -551,17 +560,50 @@ func TestLicenseRefused(t *testing.T) {
 }
 
 func TestBuilder(t *testing.T) {
-	for _, fault := range []string{"builder", "build", "new", "builder-stays"} {
+	for fault, want := range map[string]string{
+		"builder": "", "builder-stopped": "builder stop\n",
+		"build": "builder stop\nbuilder delete\n", "new": "builder stop\nbuilder delete\n", "builder-stays": "builder stop\nbuilder delete\n",
+	} {
 		t.Run(fault, func(t *testing.T) {
 			f := setup(t, fault)
 			var out strings.Builder
 			s := session{out: newScreen(&out)}
 			err := s.build(t.Context())
-			if strings.Contains(out.String(), "builder could not be removed") != (fault == "builder-stays") {
+			if strings.Contains(out.String(), "builder could not be stopped or removed") != (fault == "builder-stays") {
 				t.Fatal(out.String())
 			}
-			if (err != nil) != (fault == "build") || strings.Contains(f.get("calls"), "builder stop\nbuilder delete") != (fault != "builder") {
-				t.Fatal(err, f.get("calls"))
+			// The build is the control: only what comes after it can be the cleanup.
+			_, build, built := strings.Cut(f.get("calls"), "\nbuild ")
+			_, cleanup, _ := strings.Cut(build, "\n")
+			if (err != nil) != (fault == "build") || !built || cleanup != want {
+				t.Fatalf("%v, cleanup %q\n%s", err, cleanup, f.get("calls"))
+			}
+		})
+	}
+}
+
+// Until the builder runs, "builder stop" reports success and leaves the VM that is starting. Only "builder delete" removes it.
+func TestInterruptedBuild(t *testing.T) {
+	for fault, want := range map[string]string{"hang-build": "builder stop\n", "hang-build-start": "builder stop\nbuilder delete\n"} {
+		t.Run(fault, func(t *testing.T) {
+			f := setup(t, fault)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			ended := make(chan error, 1)
+			var out strings.Builder
+			go func() { ended <- session{out: newScreen(&out)}.build(ctx) }()
+			f.wait(t, "waiting")
+			cancel()
+			if err := <-ended; !errors.Is(err, context.Canceled) {
+				t.Fatal(err)
+			}
+			_, build, _ := strings.Cut(f.get("calls"), "\nbuild ")
+			_, cleanup, _ := strings.Cut(build, "\n")
+			if cleanup = strings.ReplaceAll(cleanup, "list --all --format json\n", ""); cleanup != want {
+				t.Fatalf("cleanup %q", cleanup)
+			}
+			if strings.Contains(out.String(), "removed with its cache") != strings.Contains(want, "delete") {
+				t.Fatalf("message %q", out.String())
 			}
 		})
 	}

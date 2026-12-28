@@ -199,20 +199,38 @@ func (s session) build(ctx context.Context, options ...string) error {
 	if err = os.CopyFS(dir, image.Files); err != nil {
 		return err
 	}
-	var list strings.Builder
-	if err = s.container(ctx, short, &list, "list", "--quiet"); err != nil {
+	found, err := s.resources(ctx, false)
+	if err != nil {
 		return err
 	}
 	args := slices.Concat([]string{"build", "--progress", "plain"}, options, []string{"-t", imageTag(), dir})
 	err = s.container(ctx, 15*time.Minute, terminal{s.out}, args...)
-	if !slices.Contains(strings.Fields(list.String()), "buildkit") {
-		var left error
-		for _, action := range []string{"stop", "delete"} {
+	// The build starts a stopped builder again. It belongs to the user, and its cache too.
+	var cleanup []string
+	if builder, existed := found["buildkit"]; !existed {
+		cleanup = []string{"stop", "delete"}
+	} else if builder.Status.State == "stopped" {
+		cleanup = []string{"stop"}
+	}
+	var left error
+	lost := false
+	if len(cleanup) == 1 && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+		// A builder that is still starting is "stopped" in the list too. Then "builder stop" reports success and leaves its VM, so
+		// only a running one can be kept.
+		now, unknown := s.resources(context.Background(), false)
+		if left = unknown; unknown == nil && now["buildkit"].Status.State != "running" {
+			cleanup, lost = []string{"stop", "delete"}, true
+		}
+	}
+	if len(cleanup) > 0 {
+		for _, action := range cleanup {
 			left = errors.Join(left, s.container(context.Background(), short, terminal{s.out}, "builder", action))
 		}
 		if left != nil {
 			// Not a result of the build: the tag can already point to the new image.
-			s.out.warn("The image builder could not be removed: %v", left)
+			s.out.warn("The image builder could not be stopped or removed: %v", left)
+		} else if lost {
+			s.out.warn("The image builder was removed with its cache, because it was not running yet. The next build creates a new one.")
 		}
 	}
 	return err
