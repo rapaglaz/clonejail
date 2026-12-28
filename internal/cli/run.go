@@ -366,12 +366,26 @@ func (s session) runVM(ctx context.Context) error {
 	go func() {
 		defer close(silent)
 		// Apple container saves only the output of the main process on the Mac. This one comes directly to the terminal.
-		err := s.container(ctx, editorLimit, &vmLog{out: s.out, token: s.token}, "exec", "--user", "node", "-e", "CLONEJAIL_TOKEN", s.name("vm"), scripts+"start.sh", "repo")
+		queue := newBacklog(s.out)
+		err := s.container(ctx, editorLimit, &vmLog{out: s.out, token: s.token, queue: queue}, "exec", "--user", "node", "-e", "CLONEJAIL_TOKEN", s.name("vm"), scripts+"start.sh", "repo")
 		// The command can also fail alone. Then the end of the session would delete a VM with unsaved changes.
-		if reason := s.whyEnded(ctx, err); reason != nil {
+		reason := s.whyEnded(ctx, err)
+		if reason != nil {
 			stop(ended{reason})
-		} else if ctx.Err() == nil {
+		}
+		queue.finish()
+		if reason == nil && ctx.Err() == nil {
 			s.out.warn("The log of the editor ended, the session continues.")
+		}
+		// Without the command, only the editor itself can show its end. The status of the command says nothing about it.
+		for reason == nil && ctx.Err() == nil {
+			select {
+			case <-ctx.Done():
+			case <-time.After(watchInterval):
+				if reason = s.whyEnded(ctx, nil); reason != nil {
+					stop(ended{reason})
+				}
+			}
 		}
 	}()
 	err := s.serve(ctx)

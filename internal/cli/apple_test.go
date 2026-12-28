@@ -460,6 +460,8 @@ func TestAppleSession(t *testing.T) {
 		t.Fatal("no command of the editor:", err)
 	}
 	c.expect(t, "The log of the editor ended, the session continues.")
+	// Nobody takes the log now. It is more than a pipe can hold, and the editor must not wait or end because of it.
+	s.must(t, "exec", "--user", "node", vm, "sh", "-ec", `head -c 1000000 /dev/zero | timeout 20 tee "/proc/$(pgrep -xo code)/fd/1" >/dev/null`)
 	s.checkEditor(t, c.String())
 	s.must(t, "exec", "-d", "--user", "node", vm, "node", "-e", `require("node:http").createServer((_,r)=>r.end("ready")).listen(`+s.port+`,"127.0.0.1")`)
 	client := http.Client{Timeout: 2 * time.Second}
@@ -520,6 +522,18 @@ func TestAppleSession(t *testing.T) {
 		status(saved)
 		t.Log(want)
 	}
+
+	c = reopened()
+	if err := exec.Command("/usr/bin/pkill", "-KILL", "-f", command).Run(); err != nil {
+		t.Fatal("no command of the editor:", err)
+	}
+	c.expect(t, "The log of the editor ended, the session continues.")
+	s.must(t, "exec", "--user", "node", vm, "pkill", "-x", "code")
+	if code := c.end(t); code == 0 || !strings.Contains(c.String(), "the editor stopped on its own") {
+		t.Fatalf("status %d, the end of the editor without its command was not noticed", code)
+	}
+	status(saved)
+	t.Log("end of the editor noticed without its command")
 
 	// Apple container can finish a start after kill -9 and clean.
 	s.must(t, append(append([]string{"run", "-d", "--progress", "none", "--name", vm, "--network", "none", "--cap-drop", "ALL", "-v", s.name("work") + ":/work"}, s.labels("vm")...), imageTag(), "sleep", "600")...)

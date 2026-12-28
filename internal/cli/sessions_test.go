@@ -1194,6 +1194,29 @@ func TestLogOfSession(t *testing.T) {
 	}
 }
 
+// The editor waits when nobody takes its output, so a terminal that is stopped with Ctrl+S would stop it too.
+func TestStoppedTerminal(t *testing.T) {
+	f := setup(t, "flood")
+	c := f.working(t, sample, "--port", freePort(t))
+	c.expect(t, "token <token>")
+	c.press(t, "\x13")
+	time.Sleep(200 * time.Millisecond) // the terminal needs a moment
+	write(f.dir+"/flood", "yes")
+	f.wait(t, "flooded")
+	if strings.Contains(c.String(), "line 19999 ") {
+		t.Fatal("the terminal was not stopped")
+	}
+	c.press(t, "\x11")
+	c.expect(t, "lines of the log were skipped")
+	c.press(t, "\x03")
+	c.expect(t, "[y/N] ")
+	c.press(t, "\n")
+	if status := c.end(t); status != 0 {
+		t.Fatal(status, c)
+	}
+	f.left(t, "work")
+}
+
 func TestEditorStops(t *testing.T) {
 	for fault, want := range map[string]string{"editor-ends": "the editor stopped on its own: exit status 137", "vm-ends": "the VM stopped on its own"} {
 		t.Run(fault, func(t *testing.T) {
@@ -1208,6 +1231,17 @@ func TestEditorStops(t *testing.T) {
 			}
 		})
 	}
+	t.Run("after its command", func(t *testing.T) {
+		f := setup(t, "client-fails")
+		c := f.working(t, sample, "--port", freePort(t))
+		c.expect(t, "The log of the editor ended, the session continues.")
+		write(f.dir+"/gone", "yes")
+		c.expect(t, "the editor stopped on its own")
+		if status := c.end(t); status != 1 || strings.Contains(c.String(), "[y/N]") {
+			t.Fatal(status, c)
+		}
+		f.left(t, "work")
+	})
 	// The end of the session deletes the VM with unsaved changes, so it needs a proof.
 	for _, fault := range []string{"client-fails", "editor-unclear", "editor-unknown"} {
 		t.Run(fault, func(t *testing.T) {

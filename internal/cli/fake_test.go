@@ -200,6 +200,10 @@ func fake(dir string, args []string) int {
 		}
 		if role == "vm" {
 			os.Remove("token") // of an earlier VM
+			// Each process of the VM would see it there.
+			if strings.Contains(call, "CLONEJAIL_TOKEN") {
+				write("unexpected", "token in the environment of the whole VM")
+			}
 			for _, arg := range args {
 				if socket, ok := strings.CutSuffix(arg, ":/run/clonejail/web.sock"); ok {
 					write("published", socket)
@@ -256,6 +260,15 @@ func fake(dir string, args []string) int {
 		write("socket", read("published"))
 		fmt.Print("VM says " + os.Getenv("CJ_LOG") + "\n")
 		fmt.Println("token " + read("token"))
+		if fault == "flood" {
+			for read("flood") == "" {
+				time.Sleep(20 * time.Millisecond)
+			}
+			for i := range 20000 {
+				fmt.Println("line", i, strings.Repeat("x", 80))
+			}
+			write("flooded", "yes")
+		}
 		if !slices.Contains([]string{"editor-ends", "vm-ends", "client-fails", "editor-unclear", "editor-unknown"}, fault) {
 			hang() // also after the end of the VM, so that only the list can show it
 		}

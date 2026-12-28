@@ -7,7 +7,9 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -94,6 +96,7 @@ type vmLog struct {
 	out   *screen
 	token string
 	copy  *strings.Builder // optional, for the answer of the probe
+	queue *backlog         // optional, for a VM that must not wait for the terminal
 	line  []byte
 	cut   bool
 }
@@ -135,7 +138,73 @@ func (l *vmLog) flush() {
 		// A wrapped line would continue in the first column without the prefix, so wrapping is off for this line.
 		line = "\x1b[?7l" + line + "\x1b[?7h"
 	}
+	if l.queue != nil {
+		l.queue.add(line + "\n")
+		return
+	}
 	io.WriteString(l.out, line+"\n")
+}
+
+const backlogLimit = 1000
+
+// backlog takes the lines of the editor at once and prints them in its own goroutine. Otherwise a stopped terminal, for
+// example after Ctrl+S, would fill the pipe to the VM, and the editor hangs when it cannot write.
+type backlog struct {
+	out               *screen
+	lines             chan string
+	skipped           atomic.Int64
+	ending, cut, done chan struct{}
+}
+
+func newBacklog(out *screen) *backlog {
+	b := &backlog{out: out, lines: make(chan string, backlogLimit), ending: make(chan struct{}), cut: make(chan struct{}), done: make(chan struct{})}
+	go b.print()
+	return b
+}
+
+func (b *backlog) add(line string) {
+	select {
+	case b.lines <- line:
+	default:
+		b.skipped.Add(1)
+	}
+}
+
+func (b *backlog) print() {
+	defer close(b.done)
+	for {
+		select {
+		case <-b.cut:
+			return
+		default:
+		}
+		if len(b.lines) == 0 {
+			// The skipped lines came after those that were printed until now.
+			if n := b.skipped.Swap(0); n > 0 {
+				b.out.warn("%d lines of the log were skipped, because the terminal did not take them.", n)
+			}
+			select {
+			case <-b.ending:
+				return
+			default:
+			}
+		}
+		select {
+		case line := <-b.lines:
+			io.WriteString(b.out, line)
+		case <-b.ending:
+		}
+	}
+}
+
+// finish prints the rest. A stopped terminal must not delay the removal of the VM, so there is a limit.
+func (b *backlog) finish() {
+	close(b.ending)
+	select {
+	case <-b.done:
+	case <-time.After(time.Second):
+		close(b.cut)
+	}
 }
 
 // close prints a last line that has no end.
