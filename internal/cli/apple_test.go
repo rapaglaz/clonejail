@@ -229,23 +229,8 @@ exec /opt/clonejail/guard.sh sh -ec "$2" sh "$1"`
 	if err := s.remove(t.Context(), "fetch"); err != nil {
 		t.Fatal(err)
 	}
-	// The output on the Mac has a limit, but the command continues and its status counts.
-	const flood = `head -c 30000000 /dev/zero | tr '\0' x; echo finished >/work/flood; exit 7`
-	err := s.launch(t.Context(), "fetch", 2*time.Minute, io.Discard, append(slices.Clone(downloadOptions), "--entrypoint", scripts+"guard.sh", imageTag(), "sh", "-c", flood)...)
-	var ended *exec.ExitError
-	if !errors.As(err, &ended) || ended.ExitCode() != 7 {
-		t.Fatalf("the status of the command is lost: %v", err)
-	}
-	if saved := s.must(t, "logs", s.name("fetch")); len(saved) < 10<<20 || len(saved) > 10<<20+1000 || !strings.Contains(saved, "CLONEJAIL_SKIPPED the rest of the output") {
-		t.Fatalf("%d bytes in the log on the Mac", len(saved))
-	}
-	if err := s.remove(t.Context(), "fetch"); err != nil {
-		t.Fatal(err)
-	}
-	t.Log("output on the Mac limited, status kept")
 	// Positive control for the marker files, only in the VM without a network.
-	const control = `test -f /work/flood
-# This VM has neither the read-only root disk nor another user for the main process, so the probe must refuse it.
+	const control = `# This VM has neither the read-only root disk nor another user for the main process, so the probe must refuse it.
 status=0
 CLONEJAIL_TOKEN=x node /opt/clonejail/probe.js >/tmp/probe || status=$?
 test "$status" = 1
@@ -292,6 +277,51 @@ test "$(node -p "require('./$module')")" = 42
 echo verified`
 	if out := run("vm", "--network", "none", imageTag(), "sh", "-ec", control); !strings.Contains(out, "verified") {
 		t.Fatal(out)
+	}
+}
+
+// Each case would delete the downloaded code or hide that something is missing.
+func TestAppleDownloadEnd(t *testing.T) {
+	// The fetch script runs with a fake Git and a fake npm.
+	const tools = `mkdir /tmp/tools
+printf '%s\n' '#!/bin/sh' 'mkdir repo' 'echo "{}" >repo/package.json' 'echo "{}" >repo/package-lock.json' >/tmp/tools/git
+printf '%s\n' '#!/bin/sh' 'mkdir -p "$npm_config_cache/closed"' 'touch "$npm_config_cache/closed/file"' 'chmod 555 "$npm_config_cache/closed"' >/tmp/tools/npm
+chmod +x /tmp/tools/*
+export PATH="/tmp/tools:$PATH"
+`
+	for _, test := range []struct {
+		name, script, want string
+		status, size       int
+	}{
+		{name: "closed directory in the cache", script: tools + "/opt/clonejail/fetch.sh https://example.com/o/x && test -f repo/package.json && test ! -e /work/.cache && echo complete", want: "complete"},
+		{name: "cache not deleted", script: tools + "printf '%s\n' '#!/bin/sh' 'exit 1' >/tmp/tools/rm; chmod +x /tmp/tools/rm\n/opt/clonejail/fetch.sh https://example.com/o/x", want: "CLONEJAIL_SKIPPED the cache"},
+		{name: "too much output", script: `head -c 30000000 /dev/zero | tr '\0' x; echo; echo 'the last message'; exit 7`, want: "the last message", status: 7, size: 10 << 20},
+		{name: "process left in the background", script: "(setsid sleep 60 &); sleep 60 & echo started; exit 7", want: "started", status: 7},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s := appleSession(t)
+			s.must(t, append(append([]string{"volume", "create", "-s", "1G"}, s.labels("work")...), s.name("work"))...)
+			started := time.Now()
+			err := s.launch(t.Context(), "fetch", 2*time.Minute, io.Discard, append(slices.Clone(downloadOptions), "--entrypoint", scripts+"guard.sh", imageTag(), "sh", "-c", test.script)...)
+			took := time.Since(started)
+			status := 0
+			if ended := (*exec.ExitError)(nil); errors.As(err, &ended) {
+				status = ended.ExitCode()
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			// This is the file on the Mac.
+			saved := s.must(t, "logs", s.name("fetch"))
+			if end := saved[max(0, len(saved)-300):]; status != test.status || !strings.Contains(end, test.want) {
+				t.Errorf("status %d, want %d and %q at the end of\n%s", status, test.status, test.want, end)
+			}
+			if len(saved) < test.size || len(saved) > test.size+5000 {
+				t.Errorf("%d bytes on the Mac", len(saved))
+			}
+			if took > 30*time.Second {
+				t.Errorf("waited %s for the process in the background", took)
+			}
+		})
 	}
 }
 

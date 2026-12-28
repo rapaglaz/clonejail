@@ -78,15 +78,16 @@ of the installed Apple container and the local image. CI runs only the first gro
 | The command that shows the log of the editor fails | A warning, the session continues | `TestLogOfSession`, `TestAppleSession` |
 | The probe has not passed | The editor server does not start | `TestSession`, `TestFailures` |
 | Hostile code fills the disk of the Mac from the editor VM | The main process has its own user, `/tmp` and the home directory have a size limit, and the kernel is silent | `TestSession`, `TestAppleSession` |
-| Hostile code fills the disk of the Mac from the download VM | The root disk is read-only, `/work`, `/tmp` and the home directory have a size limit, the output on the Mac ends after 10 MB, and the kernel is silent. The download continues after the limit of the output, and its status counts | `TestSession`, `TestAppleDownload` |
+| Hostile code fills the disk of the Mac from the download VM | The root disk is read-only, `/work`, `/tmp` and the home directory have a size limit, only the first 10 MB and the last 4 KB of the output reach the Mac, and the kernel is silent. The download continues after the limit of the output, and its status counts | `TestSession`, `TestAppleDownload`, `TestAppleDownloadEnd` |
+| The cache of a package manager cannot be deleted | A warning, the code is kept | `TestAppleDownloadEnd` |
+| The download leaves a process in the background | Stop it, the download ends at once | `TestAppleDownloadEnd` |
 | The VM ends on its own | Close the ports, keep the code. If `open` hangs, this can take about 30 seconds longer | `TestVMStops` |
 
 ## Real Apple VMs
 
 `TestAppleDownload` checks the same test server on the Mac before and after the firewall rules.
 The registry must remain reachable and the ranges for documentation must be refused. The probe must detect an internet route in this VM,
-but no writable root disk and no access to the log on the Mac. A command that writes 30 MB must finish, leave about 10 MB on the Mac
-and keep its status. The caches of the package managers must be deleted, and none may be in the home directory.
+but no writable root disk and no access to the log on the Mac. The caches of the package managers must be deleted, and none may be in the home directory.
 The test substitutes a local fixture for Git and runs the image's fetch script with npm, pnpm and Bun.
 Each manager must create its lockfile without creating the postinstall marker. pnpm must not run `.pnpmfile.mjs`.
 Bun must install a local dependency with only one of `packageManager`, `bun.lock` or `bun.lockb`. It must leave the
@@ -100,6 +101,10 @@ the token of the editor in the environment. There, running each postinstall scri
 pnpm must run its hook and Bun must run the scanner even with `--ignore-scripts`. A test with `bun test` must read
 the dependency from the flat `node_modules` of the download VM. `bun pm trust` must compile a native module without a network,
 and so must `npm rebuild` if the package is already trusted and the project turns off its scripts.
+
+`TestAppleDownloadEnd` runs commands in the download VM. One that writes 30 MB must finish, leave about 10 MB and its last message on the Mac
+and keep its status. One that leaves a process in the background must end at once. With fakes for Git, npm and `rm`, the fetch script must
+delete a cache that contains a closed directory, and it must keep the code when the cache cannot be deleted.
 
 `TestApplePullRequest` downloads the first pull request of `octocat/Hello-World`, which comes from a fork. In a VM without a network,
 the branch `pr-1` must be at the known commit and must differ from the default branch.

@@ -12,7 +12,7 @@ the local image, the tools in it and other processes of your account.
   Installation scripts, pnpm hooks and the Bun scanner configured by the repository are disabled.
 - In the download VM the root disk is read-only. Only `/work` (20 GB), `/tmp` and the home directory (1 GB each, in the memory
   of the VM) and `/dev/shm` (64 MB) are writable. The output reaches the Mac through a process of another user, which passes on only
-  the first 10 MB. A shell that waits for the status stays root, but it runs nothing from the repository.
+  the first 10 MB and the last 4 KB. A shell that waits for the status stays root, but it runs nothing from the repository.
 - The second VM runs with `--network none` and `--cap-drop ALL`. The editor and all commands in it run as `node`, and only the
   main process, which forwards the connections, as the user `bridge`. Only the session volume is mounted.
   No Mac directory, SSH agent or host credentials are passed into the VM.

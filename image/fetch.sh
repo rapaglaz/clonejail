@@ -62,4 +62,9 @@ elif grep -q '"packageManager"[[:space:]]*:[[:space:]]*"pnpm@' package.json || [
 else
     attempt npm install --ignore-scripts --allow-git=none --no-audit --no-fund
 fi
-rm -rf "$cache"
+
+# A package can contain directories without the permission to write. A cache that stays must not delete the code.
+if [ -e "$cache" ]; then
+    { chmod -R u+rwX "$cache" && rm -rf "$cache"; } ||
+        echo "CLONEJAIL_SKIPPED the cache of the package manager could not be deleted, it uses space of the session"
+fi
