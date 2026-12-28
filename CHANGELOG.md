@@ -1,3 +1,9 @@
+## [0.5.1](https://github.com/rapaglaz/clonejail/compare/v0.5.0...v0.5.1) (2026-12-28)
+
+### Bug Fixes
+
+* show how to install the completions ([#45](https://github.com/rapaglaz/clonejail/issues/45)) ([0c3be98](https://github.com/rapaglaz/clonejail/commit/0c3be981c287e44668d56c28ee332c3522112854))
+
 ## [0.5.0](https://github.com/rapaglaz/clonejail/compare/v0.4.1...v0.5.0) (2026-12-28)
 
 ### Features
