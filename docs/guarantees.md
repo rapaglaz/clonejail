@@ -68,7 +68,8 @@ of the installed Apple container and the local image. CI runs only the first gro
 | `update` without consent or with a failed build | The current image stays | `TestUpdate` |
 | `doctor` without the command, service or image | A hint, status 1 and no command that changes something | `TestDoctor` |
 | VM output with control characters, an imitated question, the complete token in a line or an endless line | Filter, prefix, token replaced, limit, no wrapping in the terminal | `TestVMLog`, `TestScreen`, `TestLogOfSession` |
-| The editor ends on its own | The session ends and names the reason, the code is kept | `TestEditorStops` |
+| The editor or the VM ends on its own | The session ends and names the right reason, the code is kept | `TestEditorStops` |
+| The command that shows the log of the editor fails, but the editor still answers, or it is not clear | A warning, the session continues. A later end of the editor alone is not noticed | `TestEditorStops` |
 | The probe has not passed | The editor server does not start | `TestSession`, `TestFailures` |
 | Hostile code fills the disk of the Mac from the editor VM | The main process has its own user, `/tmp` and the home directory have a size limit, and the kernel is silent | `TestSession`, `TestAppleSession` |
 | The VM ends on its own | Close the ports, keep the code. If `open` hangs, this can take about 30 seconds longer | `TestVMStops` |
@@ -100,9 +101,11 @@ the branch `pr-1` must be at the known commit and must differ from the default b
 process in a terminal. The test checks the probe, the editor response, the application port and a connection attempt
 from the VM. It writes one file to `/work` and one to the home directory, then answers the question after Ctrl+C with Enter.
 As `node`, it looks for writable files and directories: only `/work`, `/tmp`, the home directory, `/dev/shm` and `/dev/mqueue`
-are allowed, and the first four must have a size limit. Small writes to other places of the root disk must fail, and so must
+are allowed, and the first four must have their own size limit. Small writes to other places of the root disk must fail, and so must
 mounting it again. A text that is written to all open outputs in the VM must reach the terminal, but not the log that
 Apple container saves on the Mac.
+When only the command on the Mac is killed, the session must continue and the editor must answer. When the editor or the VM ends, the session must
+end with this reason. After SIGKILL and `clean`, no command of the editor may be left.
 An access error during the check of a path must give an inconclusive result of the probe.
 The server must read `image/settings.json`, know its theme and the extension with the shortcuts, and answer a German
 browser in English when the cookie is set.

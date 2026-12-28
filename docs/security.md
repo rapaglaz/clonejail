@@ -52,8 +52,8 @@ the local image, the tools in it and other processes of your account.
 - More than 1 GB in `/tmp` or in the home directory of the editor VM is an error. Both use the 4 GB memory of the VM.
 - The firewall of the download VM cannot detect a redirect to the Mac from a public address. Do not create one with
   `container system dns create --localhost`.
-- After SIGKILL an idle process `container exec` can stay. It holds neither the VM nor the session.
-  Find it with `pgrep -fl 'container exec --user node -e CLONEJAIL_TOKEN clonejail-'` and stop it with `kill`.
+- After SIGKILL a process `container exec` can stay as long as the VM. `clonejail clean` removes the VM, and the process ends with it.
+  Do not stop such a process yourself, because each running session has one, and its editor ends with it.
 - Unsaved changes in the browser are lost at Ctrl+C. Save the files first.
 - An `unknown` session keeps its code, but `open` refuses it. What happens with it is your decision.
 - Avoid concurrent image builds because they share the Apple builder. clonejail never deletes an old image. After

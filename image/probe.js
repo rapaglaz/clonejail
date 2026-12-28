@@ -70,6 +70,8 @@ const closed = (path, disk) => {
     return unknown;
   }
   if (entry.dev !== disk || entry.isSymbolicLink()) return true;
+  // The owner can give itself the permission to write
+  if (entry.uid === process.getuid()) return false;
   const own = refused(() => fs.accessSync(path, fs.constants.W_OK));
   if (own !== true || !entry.isDirectory()) return own;
   let names;

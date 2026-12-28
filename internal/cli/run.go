@@ -24,10 +24,11 @@ const scripts = "/opt/clonejail/"
 // The first start can download about 700 MB, mostly for the kernel.
 const startLimit = 20 * time.Minute
 
-// The end of the editor is the end of the session, so this is longer than any session.
+// The command of the editor runs as long as the session, so this is longer than any session.
 const editorLimit = 365 * 24 * time.Hour
 
-var errEditorStopped = errors.New("the editor stopped on its own")
+// ended is the reason why a session ends without a signal.
+type ended struct{ error }
 
 // Tests shorten them.
 var (
@@ -359,18 +360,24 @@ func (s session) runVM(ctx context.Context) error {
 	}
 	s.out.done("Isolation checked")
 	ctx, stop := context.WithCancelCause(ctx)
-	ended := make(chan struct{})
+	silent := make(chan struct{})
 	// The log must be silent before a question appears.
-	defer func() { stop(nil); <-ended }()
+	defer func() { stop(nil); <-silent }()
 	go func() {
-		defer close(ended)
+		defer close(silent)
 		// Apple container saves only the output of the main process on the Mac. This one comes directly to the terminal.
-		_ = s.container(ctx, editorLimit, &vmLog{out: s.out, token: s.token}, "exec", "--user", "node", "-e", "CLONEJAIL_TOKEN", s.name("vm"), scripts+"start.sh", "repo")
-		stop(errEditorStopped)
+		err := s.container(ctx, editorLimit, &vmLog{out: s.out, token: s.token}, "exec", "--user", "node", "-e", "CLONEJAIL_TOKEN", s.name("vm"), scripts+"start.sh", "repo")
+		// The command can also fail alone. Then the end of the session would delete a VM with unsaved changes.
+		if reason := s.whyEnded(ctx, err); reason != nil {
+			stop(ended{reason})
+		} else if ctx.Err() == nil {
+			s.out.warn("The log of the editor ended, the session continues.")
+		}
 	}()
 	err := s.serve(ctx)
-	if errors.Is(context.Cause(ctx), errEditorStopped) {
-		return errEditorStopped
+	var reason ended
+	if errors.As(context.Cause(ctx), &reason) {
+		return reason.error
 	}
 	return err
 }

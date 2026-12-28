@@ -1195,14 +1195,36 @@ func TestLogOfSession(t *testing.T) {
 }
 
 func TestEditorStops(t *testing.T) {
-	f := setup(t, "editor-ends")
-	c := f.working(t, sample, "--port", freePort(t))
-	if status := c.end(t); status != 1 || !strings.Contains(c.String(), "the editor stopped on its own") || strings.Contains(c.String(), "[y/N]") {
-		t.Fatal(status, c)
+	for fault, want := range map[string]string{"editor-ends": "the editor stopped on its own: exit status 137", "vm-ends": "the VM stopped on its own"} {
+		t.Run(fault, func(t *testing.T) {
+			f := setup(t, fault)
+			c := f.working(t, sample, "--port", freePort(t))
+			if status := c.end(t); status != 1 || !strings.Contains(c.String(), want) || strings.Contains(c.String(), "[y/N]") {
+				t.Fatal(status, c)
+			}
+			f.left(t, "work")
+			if f.states() != "R" {
+				t.Fatal("code not saved", f.states())
+			}
+		})
 	}
-	f.left(t, "work")
-	if f.states() != "R" {
-		t.Fatal("code not saved", f.states())
+	// The end of the session deletes the VM with unsaved changes, so it needs a proof.
+	for _, fault := range []string{"client-fails", "editor-unclear", "editor-unknown"} {
+		t.Run(fault, func(t *testing.T) {
+			f := setup(t, fault)
+			c := f.working(t, sample, "--port", freePort(t))
+			c.expect(t, "The log of the editor ended, the session continues.")
+			time.Sleep(300 * time.Millisecond) // several rounds of watch
+			f.left(t, "vm", "work")
+			f.forget("gone") // the list has to work again for the removal
+			c.press(t, "\x03")
+			c.expect(t, "[y/N] ")
+			c.press(t, "\n")
+			if status := c.end(t); status != 0 {
+				t.Fatal(status, c)
+			}
+			f.left(t, "work")
+		})
 	}
 }
 

@@ -327,8 +327,8 @@ grep -qF "\"id\":\"$theme\"" ~/.vscode/cli/serve-web/*/extensions/theme-defaults
 func (s session) checkDisk(t *testing.T, c *console) {
 	t.Helper()
 	vm := s.name("vm")
-	// The mount points with a writable file or directory. "/" is the root disk, which can grow up to 500 GB.
-	const places = `find / \( -path /proc -o -path /sys \) -prune -o \( -type d -o -type f \) -writable -exec stat -c %m {} + 2>/dev/null | sort -u`
+	// The mount points with a file or directory that node can write to or owns. "/" is the root disk, which can grow up to 500 GB.
+	const places = `find / \( -path /proc -o -path /sys \) -prune -o \( -type d -o -type f \) \( -writable -o -user node \) -exec stat -c %m {} + 2>/dev/null | sort -u`
 	if got := strings.Fields(s.must(t, "exec", "--user", "node", vm, "sh", "-c", places)); !slices.Equal(got, []string{"/dev/mqueue", "/dev/shm", "/home/node", "/tmp", "/work"}) {
 		t.Errorf("writable places: %v", got)
 	}
@@ -338,9 +338,14 @@ func (s session) checkDisk(t *testing.T, c *console) {
 done 2>/dev/null
 if chmod u+w /usr/local/bin/code 2>/dev/null; then echo "changed the editor"; fi
 mount -o remount,rw / 2>/dev/null && echo "root mounted again"
-for dir in /tmp /home/node /dev/shm /work; do
-    test "$(df -k --output=size "$dir" | tail -n 1)" -le "$((20 * 1024 * 1024))" || echo "no limit for $dir"
-done
+limit() {
+    size="$(df -k --output=size "$1" | tail -n 1)"
+    test "$size" -le "$(($2 * 1024))" || echo "$1 has $size KB, the limit is $2 MB"
+}
+limit /tmp 1024
+limit /home/node 1024
+limit /dev/shm 64
+limit /work 20480
 head -c 65536 /dev/zero >/tmp/filler && rm /tmp/filler && echo "control written"`
 	if got := s.must(t, "exec", "--user", "node", vm, "sh", "-c", write); got != "control written\n" {
 		t.Errorf("root disk: %s", got)
@@ -449,6 +454,13 @@ func TestAppleSession(t *testing.T) {
 	s.must(t, "exec", "--user", "node", vm, "test", "-d", "/work/repo/.git")
 	offline()
 	s.checkDisk(t, c)
+	// The command on the Mac can fail alone. The editor still works, so the session must go on.
+	command := "^container exec --user node -e CLONEJAIL_TOKEN " + vm + " "
+	if err := exec.Command("/usr/bin/pkill", "-KILL", "-f", command).Run(); err != nil {
+		t.Fatal("no command of the editor:", err)
+	}
+	c.expect(t, "The log of the editor ended, the session continues.")
+	s.checkEditor(t, c.String())
 	s.must(t, "exec", "-d", "--user", "node", vm, "node", "-e", `require("node:http").createServer((_,r)=>r.end("ready")).listen(`+s.port+`,"127.0.0.1")`)
 	client := http.Client{Timeout: 2 * time.Second}
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(150 * time.Millisecond) {
@@ -484,14 +496,30 @@ func TestAppleSession(t *testing.T) {
 	c = reopened()
 	c.cmd.Process.Kill()
 	c.end(t)
-	// A known limit: the command of the editor survives kill -9 and does nothing. The test must not leave it behind.
-	if err := exec.Command("/usr/bin/pkill", "-f", "^container exec --user node -e CLONEJAIL_TOKEN "+vm+" ").Run(); err != nil {
-		t.Error("no editor command of the killed session:", err)
-	}
 	status(interrupted)
 	finish(step("clean"), "y\n")
 	status(saved)
+	// The command of the editor can survive kill -9, but not the removal of the VM.
+	for deadline := time.Now().Add(10 * time.Second); exec.Command("/usr/bin/pgrep", "-f", command).Run() == nil; time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the command of the editor remains after clean")
+		}
+	}
 	t.Log("change kept, home directory new, killed session cleaned")
+
+	for want, end := range map[string][]string{
+		"the editor stopped on its own": {"exec", "--user", "node", vm, "pkill", "-x", "code"},
+		"the VM stopped on its own":     {"stop", "-t", "2", vm},
+	} {
+		c = reopened()
+		s.must(t, end...)
+		if code := c.end(t); code == 0 || !strings.Contains(c.String(), want) {
+			_, end, _ := strings.Cut(c.String(), "Ctrl+C deletes") // without the token
+			t.Fatalf("status %d, no %q in %s", code, want, end)
+		}
+		status(saved)
+		t.Log(want)
+	}
 
 	// Apple container can finish a start after kill -9 and clean.
 	s.must(t, append(append([]string{"run", "-d", "--progress", "none", "--name", vm, "--network", "none", "--cap-drop", "ALL", "-v", s.name("work") + ":/work"}, s.labels("vm")...), imageTag(), "sleep", "600")...)

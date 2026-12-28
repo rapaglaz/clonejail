@@ -32,6 +32,9 @@ func TestMain(m *testing.M) {
 			if os.Getenv("CJ_FAULT") == "slow-probe" {
 				probeLimit = 3 * time.Second
 			}
+			if os.Getenv("CJ_FAULT") == "editor-unclear" {
+				editorAnswer = 500 * time.Millisecond
+			}
 			if slices.Contains([]string{"idle-browser", "hang-browser"}, os.Getenv("CJ_FAULT")) {
 				redirectLimit = 2 * time.Second
 			}
@@ -205,6 +208,9 @@ func fake(dir string, args []string) int {
 		}
 		pause(role)
 	case call == "volume list --format json" || call == "list --all --format json":
+		if fault == "editor-unknown" && read("gone") != "" {
+			return 1
+		}
 		if read("probed") != "" || read("list-fault") != "" {
 			switch fault {
 			case "list":
@@ -250,13 +256,23 @@ func fake(dir string, args []string) int {
 		write("socket", read("published"))
 		fmt.Print("VM says " + os.Getenv("CJ_LOG") + "\n")
 		fmt.Println("token " + read("token"))
-		if fault != "editor-ends" {
+		if !slices.Contains([]string{"editor-ends", "vm-ends", "client-fails", "editor-unclear", "editor-unknown"}, fault) {
 			hang() // also after the end of the VM, so that only the list can show it
 		}
 		for read("opened") == "" {
 			time.Sleep(20 * time.Millisecond)
 		}
-		return 1
+		if fault != "client-fails" {
+			write("gone", "yes")
+		}
+		if fault == "vm-ends" {
+			// The real list is late too.
+			cmd := exec.Command("/bin/sh", "-c", "/bin/sleep 0.3; echo yes >stopped")
+			if err := cmd.Start(); err != nil {
+				panic(err)
+			}
+		}
+		return 137
 	case args[0] == "exec":
 		write("probed", "yes")
 		pause("probe")
@@ -628,6 +644,12 @@ func (f fixture) editor(t *testing.T) (socket, token string) {
 		}
 		t.Cleanup(func() { l.Close() })
 		go http.Serve(l, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if path == socket && f.get("gone") != "" {
+				if os.Getenv("CJ_FAULT") == "editor-unclear" {
+					<-r.Context().Done()
+				}
+				panic(http.ErrAbortHandler) // like bridge.js without an editor behind it
+			}
 			if path == socket && r.URL.Query().Get("tkn") != token {
 				w.WriteHeader(403)
 				return
