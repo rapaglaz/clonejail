@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"os/exec"
 	"syscall"
 	"time"
@@ -41,26 +42,41 @@ func stopped(vm resource, err error) bool {
 	return err == missing || err == nil && vm.Status.State == "stopped"
 }
 
-// whyEnded finds the reason when the command of the editor ended with failure. The status alone proves nothing: it is 137
-// for a killed editor, a killed VM and a killed command on the Mac. It returns nil when the editor may still work.
-func (s session) whyEnded(ctx context.Context, failure error) error {
+// askEditor returns nil when the editor answers. bridge.js closes the connection without an answer when nobody listens behind it.
+func (s session) askEditor(ctx context.Context) error {
 	client := http.Client{Timeout: editorAnswer, Transport: &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return new(net.Dialer).DialContext(ctx, "unix", s.sockets()+"/web.sock")
 	}}}
 	req, _ := http.NewRequestWithContext(ctx, "GET", "http://editor/", nil)
-	resp, silence := client.Do(req)
-	if silence == nil {
+	resp, err := client.Do(req)
+	if err == nil {
 		resp.Body.Close()
-		return nil
 	}
+	return err
+}
+
+// whyEnded finds the reason when the command of the editor ended with failure. The status alone proves nothing: it is 137
+// for a killed editor, a killed VM and a killed command on the Mac. It returns nil when the editor may still work, because the
+// end of the session deletes the VM with unsaved changes.
+func (s session) whyEnded(ctx context.Context, failure error) error {
 	quiet := s
 	quiet.out = newScreen(io.Discard)
-	var err error
-	// The list can show the end of a VM a moment after its processes are gone.
+	proven := true
+	// One lost connection proves nothing, and the list can show the end of a VM a moment after its processes are gone.
 	for range 10 {
-		var vm resource
-		if vm, err = quiet.find(ctx, "vm"); stopped(vm, err) {
+		silence := s.askEditor(ctx)
+		if silence == nil {
+			return nil
+		}
+		vm, err := quiet.find(ctx, "vm")
+		if stopped(vm, err) {
 			return errVMStopped
+		}
+		if err != nil || !errors.Is(silence, io.EOF) && !errors.Is(silence, syscall.ECONNRESET) {
+			proven = false
+		}
+		if ctx.Err() != nil || os.IsTimeout(silence) {
+			return nil
 		}
 		select {
 		case <-ctx.Done():
@@ -68,8 +84,7 @@ func (s session) whyEnded(ctx context.Context, failure error) error {
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
-	// bridge.js closes the connection without an answer when nobody listens behind it.
-	if err != nil || !errors.Is(silence, io.EOF) && !errors.Is(silence, syscall.ECONNRESET) {
+	if !proven {
 		return nil
 	}
 	if failure == nil {

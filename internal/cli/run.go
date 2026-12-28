@@ -311,7 +311,12 @@ func (s session) start(stop stops) error {
 
 // edit runs the VM without a network. From here only the answer "y" deletes the code.
 func (s session) edit(stop stops) error {
-	err := s.runVM(stop.first)
+	// Nothing may wait for the terminal while the VM runs, because a stopped one would keep the VM.
+	queue := newBacklog(s.out)
+	running := s
+	running.out = &screen{w: queue, tty: s.out.tty, color: s.out.color}
+	err := running.runVM(stop.first, queue)
+	lost := queue.finish()
 	if err != nil && stop.first.Err() != nil {
 		err = context.Cause(stop.first)
 	}
@@ -319,6 +324,9 @@ func (s session) edit(stop stops) error {
 	if stop.byCtrlC() && s.interactive() {
 		// The terminal writes ^C without the end of the line, also for a second one during the removal.
 		fmt.Fprintln(s.out)
+	}
+	if lost > 0 {
+		s.out.warn(skippedLines, lost)
 	}
 	if failed != nil {
 		return errors.Join(err, failed)
@@ -337,7 +345,7 @@ func (s session) edit(stop stops) error {
 	return err
 }
 
-func (s session) runVM(ctx context.Context) error {
+func (s session) runVM(ctx context.Context, queue *backlog) error {
 	dir := s.sockets()
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		return err
@@ -366,14 +374,9 @@ func (s session) runVM(ctx context.Context) error {
 	go func() {
 		defer close(silent)
 		// Apple container saves only the output of the main process on the Mac. This one comes directly to the terminal.
-		queue := newBacklog(s.out)
-		err := s.container(ctx, editorLimit, &vmLog{out: s.out, token: s.token, queue: queue}, "exec", "--user", "node", "-e", "CLONEJAIL_TOKEN", s.name("vm"), scripts+"start.sh", "repo")
+		failure := s.container(ctx, editorLimit, &vmLog{out: s.out, token: s.token, queue: queue}, "exec", "--user", "node", "-e", "CLONEJAIL_TOKEN", s.name("vm"), scripts+"start.sh", "repo")
 		// The command can also fail alone. Then the end of the session would delete a VM with unsaved changes.
-		reason := s.whyEnded(ctx, err)
-		if reason != nil {
-			stop(ended{reason})
-		}
-		queue.finish()
+		reason := s.whyEnded(ctx, failure)
 		if reason == nil && ctx.Err() == nil {
 			s.out.warn("The log of the editor ended, the session continues.")
 		}
@@ -382,10 +385,11 @@ func (s session) runVM(ctx context.Context) error {
 			select {
 			case <-ctx.Done():
 			case <-time.After(watchInterval):
-				if reason = s.whyEnded(ctx, nil); reason != nil {
-					stop(ended{reason})
-				}
+				reason = s.whyEnded(ctx, nil)
 			}
+		}
+		if reason != nil {
+			stop(ended{reason})
 		}
 	}()
 	err := s.serve(ctx)

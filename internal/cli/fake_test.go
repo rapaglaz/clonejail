@@ -212,7 +212,7 @@ func fake(dir string, args []string) int {
 		}
 		pause(role)
 	case call == "volume list --format json" || call == "list --all --format json":
-		if fault == "editor-unknown" && read("gone") != "" {
+		if fault == "editor-unknown" && read("gone") != "" || fault == "flood-unknown" && read("flooded") != "" && read("signalled") == "" {
 			return 1
 		}
 		if read("probed") != "" || read("list-fault") != "" {
@@ -260,7 +260,7 @@ func fake(dir string, args []string) int {
 		write("socket", read("published"))
 		fmt.Print("VM says " + os.Getenv("CJ_LOG") + "\n")
 		fmt.Println("token " + read("token"))
-		if fault == "flood" {
+		if strings.HasPrefix(fault, "flood") {
 			for read("flood") == "" {
 				time.Sleep(20 * time.Millisecond)
 			}
@@ -269,13 +269,13 @@ func fake(dir string, args []string) int {
 			}
 			write("flooded", "yes")
 		}
-		if !slices.Contains([]string{"editor-ends", "vm-ends", "client-fails", "editor-unclear", "editor-unknown"}, fault) {
+		if !slices.Contains([]string{"editor-ends", "vm-ends", "client-fails", "editor-unclear", "editor-unknown", "flood-fails"}, fault) {
 			hang() // also after the end of the VM, so that only the list can show it
 		}
 		for read("opened") == "" {
 			time.Sleep(20 * time.Millisecond)
 		}
-		if fault != "client-fails" {
+		if fault != "client-fails" && fault != "flood-fails" {
 			write("gone", "yes")
 		}
 		if fault == "vm-ends" {
@@ -301,6 +301,9 @@ func fake(dir string, args []string) int {
 			return 0
 		}
 		fmt.Println("ok   no network interface")
+		if fault == "long-probe" {
+			fmt.Print(strings.Repeat("ok   more than a stopped terminal takes\n", 500))
+		}
 		if slices.Contains([]string{"probe1", "list", "missing", "null", "duplicate", "keep-vm"}, fault) {
 			fmt.Println("FAIL no host directories")
 			return 1
@@ -657,6 +660,10 @@ func (f fixture) editor(t *testing.T) (socket, token string) {
 		}
 		t.Cleanup(func() { l.Close() })
 		go http.Serve(l, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if path == socket && f.get("drop") != "" {
+				f.forget("drop")
+				panic(http.ErrAbortHandler)
+			}
 			if path == socket && f.get("gone") != "" {
 				if os.Getenv("CJ_FAULT") == "editor-unclear" {
 					<-r.Context().Done()

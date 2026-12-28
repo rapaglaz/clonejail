@@ -115,7 +115,9 @@ func TestBacklog(t *testing.T) {
 		b := newBacklog(newScreen(w))
 		fill(b)
 		close(w.open)
-		b.finish()
+		if lost := b.finish(); lost != 0 {
+			t.Fatal("lost lines:", lost)
+		}
 		var skipped int
 		text := w.String()
 		_, notice, _ := strings.Cut(text, "! ")
@@ -129,15 +131,15 @@ func TestBacklog(t *testing.T) {
 		b := newBacklog(newScreen(w))
 		fill(b)
 		started := time.Now()
-		b.finish()
+		lost := b.finish()
 		if waited := time.Since(started); waited > 5*time.Second {
 			t.Fatal("the end of the session waited for the terminal", waited)
 		}
 		close(w.open)
 		<-b.done
 		// Only the line that was already on its way. The rest could come after a question.
-		if printed := strings.Count(w.String(), "\n"); printed > 1 {
-			t.Fatalf("%d lines after the end", printed)
+		if printed := strings.Count(w.String(), "\n"); printed > 1 || printed+lost != written {
+			t.Fatalf("%d lines after the end, %d lost", printed, lost)
 		}
 	})
 }

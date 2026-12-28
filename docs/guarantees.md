@@ -69,9 +69,9 @@ of the installed Apple container and the local image. CI runs only the first gro
 | `update` without consent or with a failed build | The current image stays | `TestUpdate` |
 | `doctor` without the command, service or image | A hint, status 1 and no command that changes something | `TestDoctor` |
 | VM output with control characters, an imitated question, the complete token in a line or an endless line | Filter, prefix, token replaced, limit, no wrapping in the terminal | `TestVMLog`, `TestScreen`, `TestLogOfSession` |
-| The terminal is stopped, for example with Ctrl+S | The editor continues. Up to 1000 lines of its log wait, the others are skipped and counted. The end of the session does not wait | `TestStoppedTerminal`, `TestBacklog` |
+| The terminal is stopped, for example with Ctrl+S | The editor continues. Up to 1000 lines of its log wait, the others are skipped and counted. The end of the session waits one second at most, then the rest of the log is counted as skipped | `TestStoppedTerminal`, `TestSkippedAfterCommand`, `TestEndWithStoppedTerminal`, `TestBacklog` |
 | The editor or the VM ends on its own | The session ends and names the right reason, the code is kept | `TestEditorStops` |
-| The command that shows the log of the editor fails, but the editor still answers, or it is not clear | A warning, the session continues. The editor is then asked every 3 seconds, and its end is the end of the session | `TestEditorStops` |
+| The command that shows the log of the editor fails, but the editor still answers, or it is not clear | A warning, the session continues. The editor is then asked every 3 seconds, and only several requests without an answer in a row are its end and the end of the session | `TestEditorStops` |
 | The probe has not passed | The editor server does not start | `TestSession`, `TestFailures` |
 | Hostile code fills the disk of the Mac from the editor VM | The main process has its own user, `/tmp` and the home directory have a size limit, and the kernel is silent | `TestSession`, `TestAppleSession` |
 | The VM ends on its own | Close the ports, keep the code. If `open` hangs, this can take about 30 seconds longer | `TestVMStops` |
