@@ -512,6 +512,35 @@ func TestPullRequest(t *testing.T) {
 	}
 }
 
+// Git cannot clone these pages, so a VM would start only to fail.
+func TestGitHubPage(t *testing.T) {
+	f := setup(t, "not-running")
+	for link, want := range map[string]string{
+		"https://github.com/o/x/tree/main":               "link of the repository",
+		"https://github.com/o/x/blob/main/a.go#L3":       "link of the repository",
+		"https://github.com/o/x/issues/5":                "link of the repository",
+		"https://www.github.com/o/x/tree/main":           "link of the repository",
+		"https://GitHub.com/o/x/issues":                  "link of the repository",
+		"https://github.com/o":                           "link of the repository",
+		"https://www.github.com/o/x/pull/42":             "link of the whole pull request",
+		"https://www.github.com/o/x/pull/42/files?w=1#a": "link of the whole pull request",
+	} {
+		if status, _, msg := run(link); status != 2 || !strings.Contains(msg, want) {
+			t.Errorf("%s: status %d, %s", link, status, msg)
+		}
+	}
+	if calls := f.get("calls"); calls != "" {
+		t.Error("engine called for a page of GitHub", calls)
+	}
+	// Other servers can have repositories in groups.
+	for _, link := range []string{"https://github.com/o/x", "https://github.com/o/x.git", "https://github.com/o/x/", "https://www.github.com/o/x", "https://gitlab.com/a/b/c/x", "https://github.example.com/a/b/x"} {
+		f := setup(t, "download")
+		if status, _, msg := run(link); status != 1 || !strings.Contains(f.get("calls"), "fetch.sh "+link+"\n") {
+			t.Errorf("%s: status %d, %s", link, status, msg)
+		}
+	}
+}
+
 func TestNoInstall(t *testing.T) {
 	for _, test := range []struct {
 		args []string

@@ -52,7 +52,13 @@ The dependencies cannot be added to this session later, because the editor VM ha
 ## Branches and tags
 
 The clone contains all branches and tags, so `git switch develop` or `git switch --detach v2.4.0` works in the offline editor.
-`node_modules` still belongs to the revision that was downloaded.
+`node_modules` still belongs to the revision that was downloaded. Use the link of the repository, because a link to a branch, like
+`https://github.com/owner/project/tree/develop`, is refused.
+
+## Submodules
+
+Submodules are not downloaded, and there is no message about it. Their directories are empty. The editor VM has no network, so
+`git submodule update` does not work there either. Open the repository of a submodule in a session of its own.
 
 ## Port of the application
 
