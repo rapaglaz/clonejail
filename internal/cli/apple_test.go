@@ -247,10 +247,11 @@ exec /opt/clonejail/guard.sh sh -ec "$2" sh "$1"`
 	const control = `test -f /work/flood
 # This VM has neither the read-only root disk nor another user for the main process, so the probe must refuse it.
 status=0
-node /opt/clonejail/probe.js >/tmp/probe || status=$?
+CLONEJAIL_TOKEN=x node /opt/clonejail/probe.js >/tmp/probe || status=$?
 test "$status" = 1
 grep -qx 'FAIL no writable root disk' /tmp/probe
 grep -qx 'FAIL no access to the log on the Mac' /tmp/probe
+grep -qx 'FAIL no credentials in the environment' /tmp/probe
 for manager in npm pnpm bun; do
     cd "/work/$manager"
     test ! -e marker
@@ -480,6 +481,14 @@ func TestAppleSession(t *testing.T) {
 	s.must(t, "exec", "--user", "node", vm, "test", "-d", "/work/repo/.git")
 	offline()
 	s.checkDisk(t, c)
+	// A usual command that must not cut off the editor.
+	s.must(t, "exec", "--user", "node", vm, "sh", "-c", "find /tmp -mindepth 1 -delete; test -z \"$(ls -A /tmp)\"")
+	s.checkEditor(t, c.String())
+	// The reason why the editor does not start must be in the log.
+	const broken = `mkdir -p /tmp/home/.bashrc
+if HOME=/tmp/home CLONEJAIL_TOKEN=x /opt/clonejail/start.sh repo; then exit 1; fi
+grep -q '^cp: .*\.bashrc' /tmp/home/.clonejail.log`
+	s.must(t, "exec", "--user", "node", vm, "sh", "-ec", broken)
 	// A stopped terminal must not stop the editor. The text is more than all pipes on the way can hold.
 	c.press(t, "\x13")
 	s.must(t, "exec", "--user", "node", vm, "sh", "-ec", "yes 'a line for a stopped terminal' | head -n 100000 >>"+editorLog+"; echo last line >>"+editorLog)
@@ -513,8 +522,8 @@ func TestAppleSession(t *testing.T) {
 	}
 	status(active)
 	// No sync here: the orderly stop has to save the last write.
-	// The volume keeps the mode of /work. The user of the main process cannot enter it then, but the session must open again.
-	s.must(t, "exec", "--user", "node", vm, "sh", "-ec", "chmod 700 /work; touch /home/node/temporary; echo mine >/work/repo/change")
+	// The volume keeps the modes. Then nobody can enter the directories, but the session must open again.
+	s.must(t, "exec", "--user", "node", vm, "sh", "-ec", "touch /home/node/temporary; echo mine >/work/repo/change; chmod 000 /work/repo; chmod 000 /work")
 	c.press(t, "\x03")
 	finish(c, "\n")
 	if err := s.require(t.Context(), "vm"); !errors.Is(err, missing) {

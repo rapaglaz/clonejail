@@ -52,6 +52,8 @@ the local image, the tools in it and other processes of your account.
   network until `clonejail clean`.
 - Each session can use up to 20 GB on the Mac. The caches of npm and Bun are on the same volume during the download. They are
   deleted at the end, but the file of the volume on the Mac does not become smaller.
+- Code in the editor VM can delete the socket of the editor. New connections then fail, and the VM does not end with
+  the editor. Ctrl+C still ends the session.
 - In the editor VM the permissions of the files protect the root disk. A read-only disk is not possible, because Apple container
   reaches the published sockets only there. Code that becomes root in this VM can fill the disk of the Mac.
 - More than 1 GB in `/tmp` or in the home directory of the editor VM is an error. Both use the 4 GB memory of the VM.

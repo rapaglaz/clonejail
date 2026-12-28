@@ -351,7 +351,7 @@ func (s session) runVM(ctx context.Context) error {
 	if err := s.launch(ctx, "vm", 2*time.Minute, io.Discard, "-d", "--init", "--network", "none", "-c", "4", "--user", "bridge", "--workdir", "/",
 		"--tmpfs", "/tmp:size=1g", "--tmpfs", "/home/node:size=1g", "--kernel-arg", "loglevel=0",
 		"--publish-socket", dir+"/web.sock:/run/clonejail/web.sock", "--publish-socket", dir+"/app.sock:/run/clonejail/app.sock",
-		imageTag(), "node", scripts+"bridge.js", "/run/clonejail/web.sock", "/tmp/editor.sock", "/run/clonejail/app.sock", "127.0.0.1:"+s.port); err != nil {
+		imageTag(), "node", scripts+"bridge.js", "/run/clonejail/web.sock", "/home/node/.run/editor.sock", "/run/clonejail/app.sock", "127.0.0.1:"+s.port); err != nil {
 		return err
 	}
 	if err := s.require(ctx, "vm"); err != nil {

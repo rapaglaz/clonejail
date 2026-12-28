@@ -9,17 +9,24 @@ set -eu
 umask 077
 
 # The home directory is empty and in memory
-cp -R /opt/clonejail/home/. "$HOME"
 exec >>"$HOME/.clonejail.log" 2>&1
+cp -R /opt/clonejail/home/. "$HOME"
 printf '%s' "$CLONEJAIL_TOKEN" >"$HOME/.clonejail-token"
 unset CLONEJAIL_TOKEN
 
+# Not in /tmp, because "rm -rf /tmp/*" is a usual command and would cut off the editor. bridge.js must enter the directory.
+run="$HOME/.run"
+mkdir -m 711 "$run"
+
 # The umask closes the socket for the user of bridge.js. The token protects it.
 (
-    while [ ! -S /tmp/editor.sock ]; do sleep 0.1; done
-    chmod 666 /tmp/editor.sock
+    while [ ! -S "$run/editor.sock" ]; do sleep 0.1; done
+    chmod 666 "$run/editor.sock"
 ) &
 
+# The volume keeps the modes that code in an earlier VM has set
+chmod u+rwx /work "/work/$1"
 cd "/work/$1"
-exec code serve-web --socket-path /tmp/editor.sock --connection-token-file "$HOME/.clonejail-token" \
+# TMPDIR: the server has a socket of its own. settings.json removes the variable from the terminals.
+TMPDIR="$run" exec code serve-web --socket-path "$run/editor.sock" --connection-token-file "$HOME/.clonejail-token" \
     --accept-server-license-terms --disable-telemetry --default-folder "/work/$1"

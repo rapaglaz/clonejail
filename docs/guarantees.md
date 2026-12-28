@@ -71,8 +71,10 @@ of the installed Apple container and the local image. CI runs only the first gro
 | VM output with control characters, an imitated question, the complete token in a line or an endless line | Filter, prefix, token replaced, limit, no wrapping in the terminal | `TestVMLog`, `TestScreen`, `TestLogOfSession` |
 | The terminal is stopped, for example with Ctrl+S | The log waits in a file of the VM, so the editor continues | `TestAppleSession` |
 | The session ends while the terminal is stopped and the log of the VM waits for it | Remove the VM, and an unfinished download, without waiting for the terminal. The messages and the question appear when it continues, without more lines of the log. The rest of the log can be lost | `TestStoppedTerminal`, `TestSilentLog`, `TestAppleSession` |
-| Code in the editor VM closes `/work` for other users | `open` works again, because the main process does not start in `/work` | `TestSession`, `TestAppleSession` |
-| The editor ends on its own | The VM ends with it, and so does the session. The code is kept | `TestAppleSession` |
+| Code in the editor VM closes `/work` or `/work/repo`, also for itself | `open` works again, because the main process does not start in `/work` and the start of the editor opens both | `TestSession`, `TestAppleSession` |
+| The editor ends on its own | The VM ends with it, and so does the session, unless code in the VM deleted the socket of the editor. The code is kept | `TestAppleSession` |
+| A command in the VM deletes everything in `/tmp` | The editor still accepts new connections | `TestAppleSession` |
+| The editor cannot start, for example because its files cannot be copied | The reason is in the log of the editor | `TestAppleSession` |
 | The command that shows the log of the editor fails | A warning, the session continues | `TestLogOfSession`, `TestAppleSession` |
 | The probe has not passed | The editor server does not start | `TestSession`, `TestFailures` |
 | Hostile code fills the disk of the Mac from the editor VM | The main process has its own user, `/tmp` and the home directory have a size limit, and the kernel is silent | `TestSession`, `TestAppleSession` |
@@ -93,7 +95,8 @@ It must create a flat `node_modules` in a workspace whose `bunfig.toml` asks for
 With `--no-install` the project that got a lockfile from npm before must stay without one.
 A damaged lockfile, including `bun.lockb`, must keep the code. A failed clone must be an error, and so must a pull request that cannot be fetched or checked out after the clone, also with `--no-install`.
 
-In a separate offline VM without these protections, the probe must detect a writable root disk, access to the log on the Mac. There, running each postinstall script explicitly must create its marker. Without the protection,
+In a separate offline VM without these protections, the probe must detect a writable root disk, access to the log on the Mac and
+the token of the editor in the environment. There, running each postinstall script explicitly must create its marker. Without the protection,
 pnpm must run its hook and Bun must run the scanner even with `--ignore-scripts`. A test with `bun test` must read
 the dependency from the flat `node_modules` of the download VM. `bun pm trust` must compile a native module without a network,
 and so must `npm rebuild` if the package is already trusted and the project turns off its scripts.
@@ -106,7 +109,8 @@ the branch `pr-1` must be at the known commit and must differ from the default b
 `TestAppleSession` clones `octocat/Hello-World` over HTTPS. Only the browser launcher is replaced. Each step is a separate
 process in a terminal. The test checks the probe, the editor response, the application port and a connection attempt
 from the VM. It writes one file to `/work` and one to the home directory, then answers the question after Ctrl+C with Enter.
-Before that it closes `/work` for other users, and `open` must still work.
+Before that it closes `/work` and `/work/repo` for everybody, and `open` must still work. After everything in `/tmp` was deleted, the
+editor must accept new connections. A second start of the editor whose files cannot be copied must leave the reason in its log.
 As `node`, it looks for writable files and directories: only `/work`, `/tmp`, the home directory, `/dev/shm` and `/dev/mqueue`
 are allowed, and the first four must have their own size limit. Small writes to other places of the root disk must fail, and so must
 mounting it again. A text that is written to all open outputs in the VM must reach the terminal, but not the log that
