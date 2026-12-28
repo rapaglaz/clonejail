@@ -345,6 +345,46 @@ func TestStoppedTerminal(t *testing.T) {
 	}
 }
 
+// A command that ends while the terminal is stopped has a result, and its output only waits.
+func TestEndInStoppedTerminal(t *testing.T) {
+	for _, test := range []struct {
+		stage string
+		stop  time.Duration
+	}{
+		{"fetch", 6 * time.Second}, // longer than downloadLimit, because the download itself was in time
+		{"probe", 2 * time.Second},
+	} {
+		t.Run(test.stage, func(t *testing.T) {
+			f := setup(t, "short-"+test.stage)
+			c := f.console(t, sample, "--port", freePort(t))
+			f.wait(t, "waiting")
+			c.onlyCtrlQ(t)
+			c.press(t, "\x13")
+			time.Sleep(100 * time.Millisecond)
+			write(f.dir+"/stopped-terminal", "yes")
+			f.wait(t, "ended")
+			time.Sleep(test.stop)
+			if lines := strings.Count(c.String(), "short x"); lines == shortLines {
+				t.Fatal("control: the log did not block")
+			}
+			c.press(t, "\x11")
+			f.editor(t)
+			f.wait(t, "opened")
+			if lines := strings.Count(c.String(), "short x"); lines != shortLines {
+				t.Errorf("%d of %d lines", lines, shortLines)
+			}
+			f.left(t, "vm", "work")
+			c.press(t, "\x03")
+			c.expect(t, "[y/N] ")
+			c.press(t, "\n")
+			c.end(t)
+			if f.states() != "R" {
+				t.Error("code not saved", f.states())
+			}
+		})
+	}
+}
+
 func TestNoQuestionWithoutProof(t *testing.T) {
 	f := setup(t, "")
 	c := f.working(t, sample, "--port", freePort(t))

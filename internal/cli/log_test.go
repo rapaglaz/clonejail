@@ -107,8 +107,12 @@ func TestSilentLog(t *testing.T) {
 		defer close(returned)
 		log := &vmLog{out: o}
 		cmd := exec.CommandContext(ctx, "/usr/bin/printf", `one\ntwo\nthree\n`)
-		cmd.Stdout = log
-		runLogged(ctx, cmd, log)
+		output, err := copyTo(cmd, log, log)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		output.wait(ctx, cmd.Run(), log)
 	}()
 	<-w.blocked
 	cancel()

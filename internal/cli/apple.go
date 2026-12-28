@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -27,53 +28,113 @@ type session struct {
 
 const (
 	short = 10 * time.Second
-	// longer than WaitDelay, so that the command itself has ended
+	// for a command that does not stop and for a pipe that stays open
+	outputDelay = time.Second
+	// longer than outputDelay, so that only a stopped terminal reaches it
 	logLimit = 2 * time.Second
 )
 
 var missing = errors.New("resource missing")
 
-func (s session) container(ctx context.Context, limit time.Duration, out io.Writer, args ...string) error {
-	ctx, cancel := context.WithTimeout(ctx, limit)
+func (s session) container(session context.Context, limit time.Duration, out io.Writer, args ...string) error {
+	ctx, cancel := context.WithTimeout(session, limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "container", args...)
 	// The second Ctrl+C must not interrupt a removal.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	cmd.WaitDelay = time.Second
+	cmd.WaitDelay = outputDelay
 	if slices.Contains(args, "CLONEJAIL_TOKEN") {
 		cmd.Env = append(os.Environ(), "CLONEJAIL_TOKEN="+s.token)
 	}
-	cmd.Stdout, cmd.Stderr = out, terminal{s.out}
-	if log, ok := out.(*vmLog); ok {
-		// The VM writes to both streams.
-		cmd.Stderr = log
-		return errors.Join(runLogged(ctx, cmd, log), ctx.Err())
+	log, _ := out.(*vmLog)
+	messages := io.Writer(terminal{s.out})
+	if log != nil {
+		messages = log // the VM writes to both streams
 	}
-	return errors.Join(cmd.Run(), ctx.Err())
+	output, err := copyTo(cmd, out, messages)
+	if err != nil {
+		return err
+	}
+	// The limit is only for the command. Its output can wait longer, because a stopped terminal says nothing about the result.
+	err = errors.Join(cmd.Run(), ctx.Err())
+	return output.wait(session, err, log)
 }
 
-// runLogged gives up the log when the terminal is stopped, for example with Ctrl+S. WaitDelay is not enough, because
-// Run also waits for a write that is blocked, and the VM would stay until somebody continues the terminal.
-func runLogged(ctx context.Context, cmd *exec.Cmd, log *vmLog) error {
-	ended := make(chan error, 1)
+// output is what a command wrote and the terminal has not shown yet. os/exec could copy it too, but it gives up one second
+// after the end of the command, also when that was successful. Then a stopped terminal looks like a failed download.
+type output struct {
+	readers, writers []*os.File
+	copied           chan struct{}
+}
+
+func copyTo(cmd *exec.Cmd, stdout, stderr io.Writer) (*output, error) {
+	o := &output{copied: make(chan struct{})}
+	var copies sync.WaitGroup
+	pipe := func(to io.Writer) (*os.File, error) {
+		r, w, err := os.Pipe()
+		if err != nil {
+			return nil, err
+		}
+		o.readers, o.writers = append(o.readers, r), append(o.writers, w)
+		copies.Go(func() { io.Copy(to, r) })
+		return w, nil
+	}
+	w, err := pipe(stdout)
+	cmd.Stdout, cmd.Stderr = w, w
+	// A single pipe for the same writer keeps the order of the lines.
+	if err == nil && stderr != stdout {
+		w, err = pipe(stderr)
+		cmd.Stderr = w
+	}
+	if err != nil {
+		closeAll(o.writers)
+		closeAll(o.readers)
+		return nil, err
+	}
 	go func() {
-		err := cmd.Run()
-		log.close()
-		ended <- err
+		copies.Wait()
+		closeAll(o.readers)
+		close(o.copied)
 	}()
-	select {
-	case err := <-ended:
-		return err
-	case <-ctx.Done():
+	return o, nil
+}
+
+func closeAll(files []*os.File) {
+	for _, f := range files {
+		f.Close()
 	}
-	select {
-	case err := <-ended:
-		return err
-	case <-time.After(logLimit):
-		log.silent.Store(true)
-		return nil // the caller adds the error of the context
+}
+
+// wait follows the end of the command. After a success the whole output is worth waiting for, until the session ends. After a failure
+// or an interruption the removal of the VM is more important, for example when the terminal is stopped with Ctrl+S.
+func (o *output) wait(session context.Context, err error, log *vmLog) error {
+	closeAll(o.writers)
+	if err == nil {
+		select {
+		case <-o.copied:
+		case <-session.Done():
+			err = session.Err()
+		}
 	}
+	if err != nil {
+		// Another process can still hold the pipe.
+		defer time.AfterFunc(outputDelay, func() { closeAll(o.readers) }).Stop()
+		if log == nil {
+			<-o.copied
+			return err
+		}
+		select {
+		case <-o.copied:
+		case <-time.After(logLimit):
+			log.silent.Store(true)
+			return err
+		}
+	}
+	if log != nil {
+		log.close()
+	}
+	return err
 }
 
 func (s session) name(role string) string { return "clonejail-" + s.owner + "-" + role }
