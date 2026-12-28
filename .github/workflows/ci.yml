@@ -35,6 +35,16 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: mise install
+      # GitHub never overwrites a cache, so the key needs the exact version: mise.toml does not have the patch number
+      - name: Read the version of Go
+        id: go
+        run: echo "version=$(mise exec -- go env GOVERSION)" >> "$GITHUB_OUTPUT"
+      # Mostly the standard library, also with -race. The release does not use this cache, so that it builds from zero.
+      - name: Cache the compiled Go packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/Library/Caches/go-build
+          key: go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}
       # The owner must accept the VS Code Server license before any image build.
       - name: Check CLI and scripts without building the image
         run: mise run check

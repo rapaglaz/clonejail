@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Runs the tests with fake commands in three processes, because most of their time is waiting.
+# Runs the tests with fake commands in five processes, because most of their time is waiting.
 # t.Parallel is not possible: the tests change the environment of their process.
 
 set -euo pipefail
@@ -13,15 +13,16 @@ run() {
     GORACE=atexit_sleep_ms=0 go test -race -count=1 "$@" ./...
 }
 
-# Compile once, so that the three processes find the result in the cache
+# Compile once, so that the five processes find the result in the cache
 run -run '^$' >/dev/null
 
-# The last group is everything that the others leave out, so no test can be missing.
-run -run '^Test[A-E]' &
-pids=($!)
-run -run '^Test[F-L]' &
-pids+=($!)
-run -skip '^Test[A-L]' &
+# The groups need about the same time. The last one is everything that the others leave out, so no test can be missing.
+pids=()
+for group in A-C D-F G-M N-R; do
+    run -run "^Test[$group]" &
+    pids+=($!)
+done
+run -skip '^Test[A-R]' &
 pids+=($!)
 
 status=0
