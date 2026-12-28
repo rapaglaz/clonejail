@@ -35,7 +35,7 @@ _clonejail_commands() {
       'purge:Delete one session or all of them with the code'
       'update:Build the image again'
       'doctor:Check the setup, change nothing'
-      'completion:Print the completion of a shell'
+      'completion:Show how to install the completion of a shell'
       'help:Show the help'
       'version:Show the version'
     )
@@ -87,7 +87,7 @@ _clonejail() {
         _arguments '1:command: ' '(--all)2:session: _clonejail_sessions saved interrupted incomplete' '(2)--all[Delete all sessions with their code]'
       fi
       ;;
-    completion)
+    completion|completions)
       if (( CURRENT == 3 && ! used )); then
         _arguments '1:command: ' '2:shell:(bash fish zsh)'
       fi

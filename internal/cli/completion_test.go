@@ -19,12 +19,36 @@ func TestCompletion(t *testing.T) {
 	t.Setenv(browserVariable, "unknown")
 	for _, name := range strings.Fields(shells) {
 		want := read("../../completions/clonejail." + name)
-		if status, stdout, stderr := run("completion", name); status != 0 || want == "" || stdout != want || stderr != "" {
-			t.Errorf("%s: status %d, stdout %q, stderr %q", name, status, stdout, stderr)
+		for _, command := range []string{"completion", "completions"} {
+			if status, stdout, stderr := run(command, name); status != 0 || want == "" || stdout != want || stderr != "" {
+				t.Errorf("%s %s: status %d, stdout %q, stderr %q", command, name, status, stdout, stderr)
+			}
 		}
 	}
 	if _, ok := completions.Script("fish/../fish"); ok {
 		t.Error("found a script for a path")
+	}
+}
+
+// Somebody who types the command needs the line for the configuration, and not the script.
+func TestCompletionInTerminal(t *testing.T) {
+	for name, want := range map[string][]string{
+		"fish": {"~/.config/fish/config.fish", "\r\n  clonejail completion fish | source\r\n"},
+		"zsh":  {"~/.zshrc", "after compinit", "\r\n  autoload -Uz compinit && compinit\r\n", "\r\n  eval \"$(clonejail completion zsh)\"\r\n"},
+		"bash": {"~/.bashrc", "add the line to ~/.bash_profile instead", "\r\n  eval \"$(clonejail completion bash)\"\r\n"},
+	} {
+		f := setup(t, "")
+		t.Setenv("NO_COLOR", "1")
+		c := f.console(t, "completion", name)
+		status, out := c.end(t), c.String()
+		for _, text := range append(want, "clonejail completion "+name+" | cat") {
+			if !strings.Contains(out, text) {
+				t.Errorf("%s: no %q in %q", name, text, out)
+			}
+		}
+		if script, _ := completions.Script(name); status != 0 || strings.Contains(out, strings.Split(script, "\n")[0]) || f.get("calls") != "" {
+			t.Errorf("%s: status %d, %q, calls %q", name, status, out, f.get("calls"))
+		}
 	}
 }
 
@@ -133,8 +157,10 @@ func TestZshCompletion(t *testing.T) {
 	if out := shell(t, "zsh", "-fc", "_message() { print -r -- $1 }; "+commands, "zsh", file, "--no-install"); out != "URL\n" {
 		t.Errorf("commands after --no-install: %q", out)
 	}
-	if out := shell(t, "zsh", "-fc", options, "zsh", file, "completion"); !strings.Contains(out, "\n2:shell:("+shells+")\n") {
-		t.Errorf("shells: %q", out)
+	for _, command := range []string{"completion", "completions"} {
+		if out := shell(t, "zsh", "-fc", options, "zsh", file, command); !strings.Contains(out, "\n2:shell:("+shells+")\n") {
+			t.Errorf("shells of %s: %q", command, out)
+		}
 	}
 	// The two ways of the documentation: eval in .zshrc, and a file in fpath that zsh loads at the first Tab
 	if out := shell(t, "zsh", "-fc", `autoload -Uz compinit; compinit -u -D; eval "$(<$1)"; print -r -- $_comps[clonejail]`, "zsh", file); out != "_clonejail\n" {
@@ -259,7 +285,7 @@ func testCompletion(t *testing.T, run func(t *testing.T, line string) string) {
 		"clonejail --no-install --": "--browser --port", "clonejail https://example.com/o/x --no-install --port 3000 --": "--browser",
 		"clonejail --no-install https://example.com/o/x --browser ": browserNames(), "clonejail --no-install ": "",
 		"clonejail ":             "clean completion doctor help list open purge update version",
-		"clonejail --port 3000 ": "open", "clonejail completion ": shells, "clonejail completion z": "zsh", "clonejail open do": "done-aaaa",
+		"clonejail --port 3000 ": "open", "clonejail completion ": shells, "clonejail completions ": shells, "clonejail completion z": "zsh", "clonejail open do": "done-aaaa",
 	} {
 		if got := words(line); got != want {
 			t.Errorf("%s: got %q, want %q", line, got, want)
