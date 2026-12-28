@@ -12,19 +12,19 @@ set -euo pipefail
 # An empty CDPATH keeps cd from searching it and printing the directory.
 CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")/.."
 
-# "other" is everything that the files of the other groups do not contain, so no test can be missing.
-names=(start sessions browser other)
+# "cli" is everything that the files of the other groups do not contain, also new files, so no test can be missing.
+names=(start sessions browser cli)
 
 files_of() {
     case "$1" in
     start) echo internal/cli/fake_test.go ;;
     sessions) echo internal/cli/sessions_test.go ;;
     browser) echo internal/cli/browser_test.go ;;
-    other) echo internal/cli/{fake,sessions,browser}_test.go ;;
+    cli) echo internal/cli/{fake,sessions,browser}_test.go ;;
     esac
 }
 
-# Prints a pattern for go test with the tests of the group. For "other" these are the tests to skip.
+# Prints a pattern for go test with the tests of the group. For "cli" these are the tests to skip.
 pattern_of() {
     local files tests
     read -r -a files <<<"$(files_of "$1")"
@@ -45,7 +45,7 @@ run_group() {
         echo "Cannot find the tests of the group $1" >&2
         return 1
     }
-    if [[ $1 == other ]]; then
+    if [[ $1 == cli ]]; then
         run -skip "$pattern"
     else
         run -run "$pattern"
