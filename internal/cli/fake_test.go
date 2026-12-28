@@ -698,8 +698,12 @@ func freePort(t *testing.T) string {
 }
 
 func TestInterrupt(t *testing.T) {
-	for _, role := range []string{"fetch", "vm", "probe"} {
-		t.Run(role, func(t *testing.T) {
+	for _, test := range []struct {
+		role   string
+		signal syscall.Signal
+	}{{"fetch", syscall.SIGINT}, {"vm", syscall.SIGINT}, {"probe", syscall.SIGINT}, {"fetch", syscall.SIGQUIT}} {
+		role := test.role
+		t.Run(role+" "+test.signal.String(), func(t *testing.T) {
 			f := setup(t, "hang-"+role)
 			port := freePort(t)
 			cmd, out := f.child(t, port)
@@ -709,9 +713,9 @@ func TestInterrupt(t *testing.T) {
 				t.Fatal("app port opened before verification", err)
 			}
 			defer l.Close()
-			cmd.Process.Signal(os.Interrupt)
+			cmd.Process.Signal(test.signal)
 			f.wait(t, "removing")
-			cmd.Process.Signal(os.Interrupt)
+			cmd.Process.Signal(test.signal)
 			if err := cmd.Wait(); err == nil || strings.Contains(out.String(), "?tkn=") || f.get("opened") != "" {
 				t.Fatal(err, out)
 			}
@@ -760,7 +764,7 @@ func (f fixture) editor(t *testing.T) (socket, token string) {
 }
 
 func TestSession(t *testing.T) {
-	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT} {
 		t.Run(sig.String(), func(t *testing.T) {
 			f := setup(t, "")
 			port := freePort(t)

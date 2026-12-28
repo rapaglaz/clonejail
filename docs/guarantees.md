@@ -31,7 +31,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 | Missing ownership, a different role or a foreign resource | Refuse use or removal | `TestFailures` |
 | Failed download or remaining download VM | Do not start the editor VM. Delete an unfinished download without a question | `TestFailures`, `TestInterrupt` |
 | Probe exits with 1 or 2, returns no output or hangs | No editor link. Remove the VM and keep the code | `TestFailures`, `TestProbeTimeout`, `TestOpenFailures` |
-| Ctrl+C during download, startup or probe, followed by a second Ctrl+C | Continue cleanup independently of the interrupted command | `TestInterrupt` |
+| Ctrl+C during download, startup or probe, or Ctrl+\ during download, followed by the same key again | Continue cleanup independently of the interrupted command | `TestInterrupt` |
 | A failed, incomplete or duplicate list, or a successful deletion with a remaining VM | Warn that the VM may still run and keep the volume | `TestFailures` |
 | A remaining volume | Report the manual removal command and keep the state file | `TestClean` |
 | The language of the browser is not English | The redirect sets a cookie, so the editor is in English | `TestSession` |
@@ -47,7 +47,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 | macOS does not answer the question about the default browser | Chrome with a message after 3 seconds. Ctrl+C ends the session at once and opens no browser | `TestSystemBrowserLimit`, `TestDefaultBrowser` |
 | A wrong name in `CLONEJAIL_BROWSER` | Refuse a session before calling the engine, unless `--browser` is used. The other commands work | `TestDefaultBrowser` |
 | `open` after a run with another browser | The default browser again, the choice is not saved | `TestOpen`, `TestBrowser` |
-| SIGINT, SIGTERM or SIGHUP during use | Delete the containers and the socket directory, keep the code | `TestSession`, `TestCtrlC` |
+| SIGINT, SIGTERM, SIGHUP or SIGQUIT (Ctrl+\) during use | Delete the containers and the socket directory, keep the code | `TestSession`, `TestCtrlC` |
 | Ctrl+C in a terminal | Ask only after the removal of the VM is confirmed. Only `y` deletes the code | `TestCtrlC`, `TestNoQuestionWithoutProof` |
 | Keys pressed before the question | They are not an answer | `TestEarlyAnswer` |
 | SIGKILL during download or use | `incomplete` or `interrupted`. `clean` deletes the code only in the first case | `TestKilled` |

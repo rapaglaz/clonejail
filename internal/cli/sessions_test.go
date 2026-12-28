@@ -230,6 +230,7 @@ func TestCtrlC(t *testing.T) {
 		{name: "second Ctrl+C", keys: ctrlC},
 		{name: "SIGTERM", signal: syscall.SIGTERM},
 		{name: "SIGHUP", signal: syscall.SIGHUP},
+		{name: "SIGQUIT", signal: syscall.SIGQUIT},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f := setup(t, "")
