@@ -4,7 +4,7 @@
 # t.Parallel is not possible: the tests change the environment of their process.
 #
 #   scripts/test.sh          all groups
-#   scripts/test.sh A-C      only this group
+#   scripts/test.sh browser  only this group
 #   scripts/test.sh --list   the names of the groups as JSON, for the matrix of ci.yml
 
 set -euo pipefail
@@ -12,10 +12,27 @@ set -euo pipefail
 # An empty CDPATH keeps cd from searching it and printing the directory.
 CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")/.."
 
-# First letters of the tests. The groups need about the same time.
-# "rest" is everything that the others leave out, so no test can be missing.
-letters=(A-C D-F G-O)
-names=("${letters[@]}" rest)
+# "other" is everything that the files of the other groups do not contain, so no test can be missing.
+names=(start sessions browser other)
+
+files_of() {
+    case "$1" in
+    start) echo internal/cli/fake_test.go ;;
+    sessions) echo internal/cli/sessions_test.go ;;
+    browser) echo internal/cli/browser_test.go ;;
+    other) echo internal/cli/{fake,sessions,browser}_test.go ;;
+    esac
+}
+
+# Prints a pattern for go test with the tests of the group. For "other" these are the tests to skip.
+pattern_of() {
+    local files tests
+    read -r -a files <<<"$(files_of "$1")"
+    tests="$(sed -n 's/^func \(Test[A-Za-z0-9_]*\)(.*/\1/p' "${files[@]}" | paste -sd '|' -)" || return 1
+    # An empty pattern would select no test and pass
+    [[ -n $tests ]] || return 1
+    echo "^($tests)\$"
+}
 
 # Without -count=1, Go can reuse an old result after an update of a shell, because it does not see that the program changed.
 run() {
@@ -23,10 +40,15 @@ run() {
 }
 
 run_group() {
-    if [[ $1 == rest ]]; then
-        run -skip "^Test[$(printf %s "${letters[@]}")]"
+    local pattern
+    pattern="$(pattern_of "$1")" || {
+        echo "Cannot find the tests of the group $1" >&2
+        return 1
+    }
+    if [[ $1 == other ]]; then
+        run -skip "$pattern"
     else
-        run -run "^Test[$1]"
+        run -run "$pattern"
     fi
 }
 
