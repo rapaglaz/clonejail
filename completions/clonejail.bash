@@ -10,12 +10,26 @@ _clonejail_sessions() {
         for wanted in "$@"; do
             [[ $state != "$wanted" ]] || offers+=("$name")
         done
-    done < <(command clonejail list 2>/dev/null)
+    done <<<"$(command clonejail list 2>/dev/null)"
+}
+
+# Offers the files for the target of a redirection.
+_clonejail_files() {
+    # Without an offer, Bash then completes files itself. Bash 3.2 has no compopt.
+    ! compopt -o default 2>/dev/null || return 0
+    local path
+    while read -r path; do
+        [[ -n $path ]] || continue
+        [[ ! -d $path ]] || path+=/
+        # Only the new part gets quotes, because the typed one can start with ~
+        COMPREPLY+=("$1$(printf %q "${path:${#1}}")")
+    done <<<"$(compgen -f -- "$1")"
 }
 
 _clonejail() {
     local IFS=$' \t\n'
     # Bash splits a URL at its colon, so the words come from the line.
+    local redirection='^([0-9]*|&)[<>]+[|&]?'
     local line=${COMP_LINE:0:COMP_POINT} current='' command='' waiting='' options=' --port --browser --no-install '
     local -a words offers
     local -i i last count=0 used=0 no_install=0
@@ -26,6 +40,10 @@ _clonejail() {
     if [[ $line != *[[:space:]] ]]; then
         last+=-1
         current=${words[last]}
+    fi
+    if [[ $current =~ $redirection ]]; then
+        _clonejail_files "${current:${#BASH_REMATCH[0]}}"
+        return 0
     fi
 
     # The options can be anywhere. The program refuses a repeated one.
@@ -44,6 +62,14 @@ _clonejail() {
             fi
             ;;
         *)
+            # The program does not see a redirection. Its target can be the next word.
+            if [[ ${words[i]} =~ $redirection ]]; then
+                [[ ${words[i]} == "${BASH_REMATCH[0]}" ]] || continue
+                i+=1
+                ((i == last)) || continue
+                _clonejail_files "$current"
+                return 0
+            fi
             ((count)) || command=${words[i]}
             count+=1
             ;;

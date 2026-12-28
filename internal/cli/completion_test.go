@@ -172,6 +172,26 @@ func TestBashCompletion(t *testing.T) {
 			if out := shell(t, bash, "--norc", "-c", complete, "bash", file, "clonejail pur done-aaaa", "13"); out != "purge\n" {
 				t.Errorf("cursor in the line: %q", out)
 			}
+			if out := shell(t, bash, "--norc", "--posix", "-c", complete, "bash", file, "clonejail open d"); out != "done-aaaa\n" {
+				t.Errorf("POSIX mode: %q", out)
+			}
+			files := t.TempDir()
+			write(files+"/some file", "")
+			if err := os.Mkdir(files+"/sub", 0o700); err != nil {
+				t.Fatal(err)
+			}
+			for line, want := range map[string]string{
+				"clonejail completion fish > " + files + "/so": files + "/some\\ file\n",
+				"clonejail list >" + files + "/su":             files + "/sub/\n",
+				"clonejail list 2>> " + files + "/su":          files + "/sub/\n",
+				"clonejail completion fish > " + files + "/x ": "",
+				"clonejail list 2>/dev/null ":                  "",
+				"clonejail 2>/dev/null open > out d":           "done-aaaa\n",
+			} {
+				if out := shell(t, bash, "--norc", "-c", complete, "bash", file, line); out != want {
+					t.Errorf("%s: got %q, want %q", line, out, want)
+				}
+			}
 			// The options of the user must not change the result
 			if out := shell(t, bash, "--norc", "-uc", "IFS=:; "+complete, "bash", file, "clonejail open d"); out != "done-aaaa\n" {
 				t.Errorf("set -u and IFS: %q", out)

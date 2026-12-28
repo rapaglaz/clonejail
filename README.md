@@ -140,6 +140,7 @@ container image delete clonejail:TAG
 rm -f ~/.local/bin/clonejail
 rm -f ~/.local/share/bash-completion/completions/clonejail
 rm -f ~/.local/share/zsh/site-functions/_clonejail ~/.local/share/fish/vendor_completions.d/clonejail.fish
+rm -f ~/.config/fish/completions/clonejail.fish
 rm -rf ~/.local/state/clonejail
 ```
 

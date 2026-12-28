@@ -175,5 +175,12 @@ run clonejail at the start, but you have to write the file again after each upda
 - zsh needs `~/.local/share/zsh/site-functions` in `fpath` before `compinit`.
 - bash needs the package bash-completion 2, which does not support the bash 3.2 of macOS.
 
+Delete old files when you change to the lines above. The shell can load them too, and then offers what an old version supported:
+
+```sh
+rm -f ~/.config/fish/completions/clonejail.fish ~/.local/share/fish/vendor_completions.d/clonejail.fish
+rm -f ~/.local/share/zsh/site-functions/_clonejail ~/.local/share/bash-completion/completions/clonejail
+```
+
 The completions offer the names of the sessions. They do not start the service of Apple container, so there are no names while
 it is stopped. `clonejail list` in a terminal starts it.
