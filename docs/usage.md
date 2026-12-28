@@ -149,6 +149,38 @@ Output of programs that you start in the editor stays in the editor.
 
 ## Shell completions
 
-`mise run install` installs the completions for zsh and fish into `~/.local/share`. They work in a new terminal.
-For zsh, `~/.local/share/zsh/site-functions` must be in `fpath` before `compinit`. The completions offer the names of the sessions.
-They do not start the service of Apple container, so there are no names while it is stopped. `clonejail list` in a terminal starts it.
+`clonejail completion bash|zsh|fish` prints the completion for one shell and changes nothing. Add the line of your shell to its
+configuration, after the lines that put `clonejail` into `PATH`, for example `mise activate`. It works in a new terminal:
+
+```sh
+# fish: ~/.config/fish/config.fish
+clonejail completion fish | source
+
+# zsh: ~/.zshrc, after compinit
+eval "$(clonejail completion zsh)"
+
+# bash: ~/.bashrc
+eval "$(clonejail completion bash)"
+```
+
+After an update of clonejail, a new terminal uses the completion of the new version. The bash of macOS reads `~/.bash_profile`
+instead of `~/.bashrc` in a new terminal, so use that file if it does not load `~/.bashrc`.
+
+A file is the alternative, for example `clonejail completion fish > ~/.config/fish/completions/clonejail.fish`. The shell then does not
+run clonejail at the start, but you have to write the file again after each update.
+
+`mise run install` writes such files for the three shells into `~/.local/share`, so its users need none of the lines above:
+
+- fish loads its file without further setup.
+- zsh needs `~/.local/share/zsh/site-functions` in `fpath` before `compinit`.
+- bash needs the package bash-completion 2, which does not support the bash 3.2 of macOS.
+
+Delete old files when you change to the lines above. The shell can load them too, and then offers what an old version supported:
+
+```sh
+rm -f ~/.config/fish/completions/clonejail.fish ~/.local/share/fish/vendor_completions.d/clonejail.fish
+rm -f ~/.local/share/zsh/site-functions/_clonejail ~/.local/share/bash-completion/completions/clonejail
+```
+
+The completions offer the names of the sessions. They do not start the service of Apple container, so there are no names while
+it is stopped. `clonejail list` in a terminal starts it.

@@ -12,7 +12,13 @@ Use an Apple silicon Mac with macOS 26 or later and [Apple container](https://gi
 with version 1.8.0 of Apple container, not with other versions. Automatic opening of the editor requires Google Chrome,
 Google Chrome Beta, Firefox or Firefox Developer Edition.
 
-Download the program of the latest [release](https://github.com/rapaglaz/clonejail/releases):
+Install it with [mise](https://mise.jdx.dev/), and update it later with `mise upgrade`:
+
+```sh
+mise use -g github:rapaglaz/clonejail
+```
+
+Or download the program of the latest [release](https://github.com/rapaglaz/clonejail/releases):
 
 ```sh
 mkdir -p ~/.local/bin
@@ -28,7 +34,7 @@ With the [GitHub CLI](https://cli.github.com) you can check that the file comes 
 gh release verify-asset --repo rapaglaz/clonejail ~/.local/bin/clonejail
 ```
 
-Or build it from the source with [mise](https://mise.jdx.dev/):
+Or build it from the source with mise:
 
 ```sh
 git clone https://github.com/rapaglaz/clonejail
@@ -36,7 +42,9 @@ cd clonejail
 mise run install
 ```
 
-It also installs the [completions](docs/usage.md#shell-completions) for zsh and fish.
+This also installs the completions for bash, zsh and fish. After the other installations, add the line of your shell from
+[Shell completions](docs/usage.md#shell-completions) to its configuration.
+
 To run from the checkout without installation, use `mise run build` and `./dist/clonejail`.
 
 ## Run
@@ -50,7 +58,7 @@ downloads about 700 MB for Apple container, a Linux kernel and a base file syste
 The service keeps running after the session, because it needs very little memory and processor time without containers.
 To stop it yourself, use `container system stop`. This also stops the containers of other programs.
 
-The examples below use `clonejail` without the path, so `~/.local/bin` must be in `PATH`.
+The examples below use `clonejail` without the path, so `~/.local/bin` must be in `PATH`. An installation with mise needs `mise activate` or its shims instead.
 
 Before each image build, read the [VS Code Server license](https://code.visualstudio.com/license/server).
 Enter or `y` accepts it, `n` or Ctrl+C refuses it. Without a terminal the answer is always no. The build downloads the server from Microsoft. The answer is never saved.
@@ -83,6 +91,7 @@ Open the printed application link in the same private window. The printed link o
 | `clonejail purge <name>` | Delete a session that is not in use, with its code, after a question |
 | `clonejail purge --all` | Show all sessions, ask once and delete them with their code. Sessions in use or in an unknown state are skipped |
 | `clonejail update` | Build the image again without a cache. Saved sessions use it from the next `open` |
+| `clonejail completion bash\|zsh\|fish` | Print the [completion](docs/usage.md#shell-completions) for this shell |
 | `clonejail doctor` | Check the setup and the sessions. It changes nothing |
 
 Keep clonejail in its own terminal tab, not in the background. The process forwards the ports and asks about the code.
@@ -129,9 +138,14 @@ Only when no session is left, delete the image with the tag from the list, then 
 ```sh
 container image delete clonejail:TAG
 rm -f ~/.local/bin/clonejail
+rm -f ~/.local/share/bash-completion/completions/clonejail
 rm -f ~/.local/share/zsh/site-functions/_clonejail ~/.local/share/fish/vendor_completions.d/clonejail.fish
+rm -f ~/.config/fish/completions/clonejail.fish
 rm -rf ~/.local/state/clonejail
 ```
+
+After an installation with mise, use `mise unuse -g github:rapaglaz/clonejail` to delete the program.
+If you added a line for the completions to the configuration of your shell, remove it too.
 
 ## License
 

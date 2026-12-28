@@ -8,7 +8,7 @@ set -euo pipefail
 # An empty CDPATH keeps cd from searching it and printing the directory.
 CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")/.."
 
-# Without -count=1, Go can reuse an old result after a change of the completions, because only the shells read these files.
+# Without -count=1, Go can reuse an old result after an update of a shell, because it does not see that the program changed.
 run() {
     GORACE=atexit_sleep_ms=0 go test -race -count=1 "$@" ./...
 }
