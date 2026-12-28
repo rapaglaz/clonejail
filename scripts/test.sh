@@ -16,17 +16,27 @@ run() {
 # Compile once, so that the five processes find the result in the cache
 run -run '^$' >/dev/null
 
+# Each group writes into its own file, so that its output stays together under its name
+logs="$(mktemp -d)"
+trap 'rm -rf "$logs"' EXIT
+
 # The groups need about the same time. The last one is everything that the others leave out, so no test can be missing.
+names=(A-C D-F G-M N-R rest)
 pids=()
-for group in A-C D-F G-M N-R; do
-    run -run "^Test[$group]" &
+for name in "${names[@]}"; do
+    if [[ $name == rest ]]; then
+        run -skip '^Test[A-R]' >"$logs/$name" 2>&1 &
+    else
+        run -run "^Test[$name]" >"$logs/$name" 2>&1 &
+    fi
     pids+=($!)
 done
-run -skip '^Test[A-R]' &
-pids+=($!)
 
 status=0
-for pid in "${pids[@]}"; do
-    wait "$pid" || status=1
+for i in "${!names[@]}"; do
+    result=passed
+    wait "${pids[$i]}" || { result=FAILED status=1; }
+    printf '== Tests %s: %s\n' "${names[$i]}" "$result"
+    cat "$logs/${names[$i]}"
 done
 exit "$status"

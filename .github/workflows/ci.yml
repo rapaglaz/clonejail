@@ -45,6 +45,11 @@ jobs:
         with:
           path: ~/Library/Caches/go-build
           key: go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}
-      # The owner must accept the VS Code Server license before any image build.
-      - name: Check CLI and scripts without building the image
-        run: mise run check
+      # The parts of "mise run check" as steps, so that GitHub shows which one failed and how long it needed.
+      # No step builds the image, because the owner must accept the VS Code Server license first.
+      - name: Build
+        run: mise run build
+      - name: Lint
+        run: mise run lint
+      - name: Test
+        run: mise run test
