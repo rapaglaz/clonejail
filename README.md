@@ -117,7 +117,7 @@ Report a vulnerability as described in [SECURITY.md](SECURITY.md).
 - The browser runs on the Mac and has network access. Pages can send data out or try to reach local services.
   Close other private windows before use. Avoid concurrent sessions and close all private windows afterwards.
 - Do not sign in to the editor or paste credentials into it. Treat copied files as untrusted.
-- Hostile code can fill the disk of the Mac, because only `/work` has a size limit.
+- The disk and the log of the download VM have no size limit, so a hostile server can fill the disk of the Mac during the download.
 - Unsaved changes in the browser are lost at Ctrl+C. Save the files first.
 
 Read [all known limits](docs/security.md#known-limits) before use.

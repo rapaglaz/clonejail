@@ -50,6 +50,44 @@ const unreachable = (host, port) =>
     );
   });
 
+// Only an error that names a missing permission proves that the access is closed
+const refused = (action) => {
+  try {
+    action();
+    return false;
+  } catch (error) {
+    return ['EACCES', 'EPERM', 'EROFS'].includes(error.code) ? true : unknown;
+  }
+};
+
+// The root disk has no limit, so nothing on it may be writable. Other mounts have their own limit
+const closed = (path, disk) => {
+  let entry;
+  try {
+    entry = fs.lstatSync(path);
+    disk ??= entry.dev;
+  } catch {
+    return unknown;
+  }
+  if (entry.dev !== disk || entry.isSymbolicLink()) return true;
+  // The owner can give itself the permission to write
+  if (entry.uid === process.getuid()) return false;
+  const own = refused(() => fs.accessSync(path, fs.constants.W_OK));
+  if (own !== true || !entry.isDirectory()) return own;
+  let names;
+  try {
+    names = fs.readdirSync(path);
+  } catch {
+    // Nothing below is within reach without the permission to enter
+    return refused(() => fs.accessSync(path, fs.constants.X_OK));
+  }
+  for (const name of names) {
+    const result = closed(path === '/' ? `/${name}` : `${path}/${name}`, disk);
+    if (result !== true) return result;
+  }
+  return true;
+};
+
 const all = (results) => (results.includes(false) ? false : results.includes(unknown) ? unknown : true);
 
 // Asks a name server for the servers of the root zone. Any answer is one, also an error
@@ -114,6 +152,9 @@ const unresolvable = (name) =>
     ['no Linux capabilities', readable('/proc/self/status', (text) => /^CapEff:\s*0+$/m.test(text) && /^CapBnd:\s*0+$/m.test(text))],
     ['no host directories', readable('/proc/self/mountinfo', (text) => (/ \/ /.test(text) ? !/ \/(Users|Volumes|private|host_mnt)[/ ]/.test(text) : unknown))],
     ['no Docker socket', absent('/var/run/docker.sock')],
+    ['no writable root disk', closed('/')],
+    // Apple container saves the output of the main process on the Mac without a limit
+    ['no access to the log on the Mac', all([1, 2].map((stream) => refused(() => fs.closeSync(fs.openSync(`/proc/1/fd/${stream}`, 'a')))))],
     ['no credentials in the environment', secrets.length === 0],
     ['no proxy in the environment', proxies.length === 0],
   ];

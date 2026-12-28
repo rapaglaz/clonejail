@@ -196,10 +196,14 @@ func fake(dir string, args []string) int {
 			}
 		}
 		if role == "vm" {
-			write("token", os.Getenv("CLONEJAIL_TOKEN"))
+			os.Remove("token") // of an earlier VM
+			// Each process of the VM would see it there.
+			if strings.Contains(call, "CLONEJAIL_TOKEN") {
+				write("unexpected", "token in the environment of the whole VM")
+			}
 			for _, arg := range args {
 				if socket, ok := strings.CutSuffix(arg, ":/run/clonejail/web.sock"); ok {
-					write("socket", socket)
+					write("published", socket)
 				}
 			}
 		}
@@ -245,16 +249,22 @@ func fake(dir string, args []string) int {
 			rows = append(rows, row)
 		}
 		json.NewEncoder(os.Stdout).Encode(rows)
-	case strings.HasPrefix(call, "logs --follow "):
+	case args[0] == "exec" && strings.HasSuffix(call, " /opt/clonejail/start.sh repo"):
+		write("token", os.Getenv("CLONEJAIL_TOKEN"))
+		write("socket", read("published"))
+	case args[0] == "exec" && strings.HasSuffix(call, " tail -n +1 -f "+editorLog):
 		fmt.Print("VM says " + os.Getenv("CJ_LOG") + "\n")
 		fmt.Println("token " + read("token"))
 		if fault == "logs" {
 			return 1
 		}
-		hang() // like the real one, also after the end of the VM
+		hang() // also after the end of the VM, so that only the list can show it
 	case args[0] == "exec":
 		write("probed", "yes")
 		pause("probe")
+		if read("token") != "" {
+			write("unexpected", "editor before the end of the probe")
+		}
 		if fault == "slow-probe" {
 			hang()
 		}
@@ -511,6 +521,9 @@ func TestFailures(t *testing.T) {
 				}
 				f.left(t, "work")
 			case "probe1", "probe2", "empty":
+				if strings.Contains(calls, "start.sh") {
+					t.Fatal("editor started without a passed probe", calls)
+				}
 				if !strings.Contains(msg, "isolation check failed") || !strings.Contains(out, "vm │ git[31m") {
 					t.Fatal(msg, out)
 				}
@@ -634,7 +647,7 @@ func TestSession(t *testing.T) {
 			socket, token := f.editor(t)
 			link := f.wait(t, "opened")
 			calls := f.get("calls")
-			for _, part := range []string{"--entrypoint /opt/clonejail/guard.sh", "--network none", "--cap-drop ALL", "-e CLONEJAIL_TOKEN", "/opt/clonejail/start.sh repo " + port, "--incognito --new-window", "/opt/clonejail/probe.js", "logs --follow clonejail-"} {
+			for _, part := range []string{"--entrypoint /opt/clonejail/guard.sh", "--network none", "--cap-drop ALL", "--user bridge", "--workdir / ", "--tmpfs /tmp:size=1g --tmpfs /home/node:size=1g", "--kernel-arg loglevel=0", "/run/clonejail/app.sock 127.0.0.1:" + port, "--incognito --new-window", "exec --user node clonejail-" + f.get("owner") + "-vm node /opt/clonejail/probe.js", "exec -d --user node -e CLONEJAIL_TOKEN clonejail-" + f.get("owner") + "-vm /opt/clonejail/start.sh repo\n"} {
 				if !strings.Contains(calls, part) {
 					t.Fatal(part, calls)
 				}

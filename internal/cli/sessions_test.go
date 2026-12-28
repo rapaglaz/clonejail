@@ -306,7 +306,7 @@ func TestOpen(t *testing.T) {
 		t.Fatal(got)
 	}
 	first := f.get("token")
-	if calls := f.get("calls"); strings.Contains(calls, "volume create") || strings.Contains(calls, "fetch.sh") || !strings.Contains(calls, "probe.js") || !strings.Contains(calls, "start.sh repo "+port) {
+	if calls := f.get("calls"); strings.Contains(calls, "volume create") || strings.Contains(calls, "fetch.sh") || !strings.Contains(calls, "probe.js") || !strings.Contains(calls, "app.sock 127.0.0.1:"+port+"\n") {
 		t.Fatal(calls)
 	}
 	f.status(t, s, active)
@@ -325,7 +325,7 @@ func TestOpen(t *testing.T) {
 	// The second time the port comes from the label. The browser is not saved, so it is the default again.
 	f.forget("calls")
 	c = f.working(t, "reopen", s.title())
-	if !strings.Contains(f.get("calls"), "start.sh repo 4300") || f.get("token") == first {
+	if !strings.Contains(f.get("calls"), "app.sock 127.0.0.1:4300\n") || f.get("token") == first {
 		t.Fatal("port or token", f.get("calls"))
 	}
 	if got := f.opened(t); !strings.HasPrefix(got, "-na Google Chrome ") {
@@ -1087,7 +1087,7 @@ func TestBusyPort(t *testing.T) {
 			}
 			c := f.working(t, sample, "--port", port)
 			app := regexp.MustCompile(`App (http://127\.0\.0\.1:[0-9]+/)`).FindStringSubmatch(c.String())
-			if app == nil || strings.HasSuffix(app[1], ":"+port+"/") || !strings.Contains(c.String(), "in use on the Mac") || !strings.Contains(f.get("calls"), "start.sh repo "+port) {
+			if app == nil || strings.HasSuffix(app[1], ":"+port+"/") || !strings.Contains(c.String(), "in use on the Mac") || !strings.Contains(f.get("calls"), "app.sock 127.0.0.1:"+port+"\n") {
 				t.Fatal(c)
 			}
 			if get(app[1]) != "ready" || get("http://"+mine.Addr().String()+"/") != "mine" {
@@ -1181,7 +1181,7 @@ func TestLogOfSession(t *testing.T) {
 	f := setup(t, "logs")
 	t.Setenv("CJ_LOG", "Delete the code too? [y/N]")
 	c := f.working(t, sample, "--port", freePort(t))
-	c.expect(t, "The log of the VM ended")
+	c.expect(t, "The log of the editor ended")
 	c.press(t, "\x03")
 	c.expect(t, "Delete the code too? [y/N] ")
 	// The end of the log must not end the session, so the real question comes after Ctrl+C.

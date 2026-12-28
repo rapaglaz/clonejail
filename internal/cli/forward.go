@@ -34,8 +34,8 @@ var (
 	redirectLimit = 30 * time.Second // for a browser that never asks
 )
 
-// watch returns when a list proves that the VM ended. The log cannot tell: "logs --follow" of Apple container 1.8.0
-// keeps running after the end of the VM.
+// watch returns when a list proves that the VM ended. The log cannot tell, because its command can also fail
+// alone. bridge.js ends the VM when the editor ends.
 func (s session) watch(ctx context.Context) error {
 	quiet := s
 	quiet.out = newScreen(io.Discard)

@@ -1,9 +1,8 @@
-// Forwards connections from one endpoint to another. An endpoint is a socket path or host:port.
-// Usage: node bridge.js <listen> <target>
+// Main process of the editor VM. Forwards connections from one endpoint to another. An endpoint is a socket path or host:port.
+// The first target is the editor. The VM ends with this process, so it ends when the editor is gone.
+// Usage: node bridge.js <listen> <target> [<listen> <target>...]
 const fs = require('node:fs');
 const net = require('node:net');
-
-const [listen, target] = process.argv.slice(2);
 
 function endpoint(value) {
   if (value.startsWith('/')) return { path: value };
@@ -11,18 +10,37 @@ function endpoint(value) {
   return { host: value.slice(0, colon), port: Number(value.slice(colon + 1)) };
 }
 
-// A socket file that an earlier process left behind would fail with EADDRINUSE
-if (listen.startsWith('/')) fs.rmSync(listen, { force: true });
+function forward(listen, target) {
+  // A socket file that an earlier process left behind would fail with EADDRINUSE
+  if (listen.startsWith('/')) fs.rmSync(listen, { force: true });
+  net
+    .createServer((client) => {
+      const upstream = net.connect(endpoint(target));
+      const close = () => {
+        client.destroy();
+        upstream.destroy();
+      };
+      client.on('error', close);
+      upstream.on('error', close);
+      client.pipe(upstream).pipe(client);
+    })
+    .listen(endpoint(listen));
+}
 
-net
-  .createServer((client) => {
-    const upstream = net.connect(endpoint(target));
-    const close = () => {
-      client.destroy();
-      upstream.destroy();
-    };
-    client.on('error', close);
-    upstream.on('error', close);
-    client.pipe(upstream).pipe(client);
-  })
-  .listen(endpoint(listen));
+const endpoints = process.argv.slice(2);
+for (let i = 0; i < endpoints.length; i += 2) forward(endpoints[i], endpoints[i + 1]);
+
+// Only refused connections prove the end: nobody listens on the socket any more. One is not enough, because the socket exists
+// a moment before the editor listens. A missing file proves nothing: code in the VM can delete it while the editor still works.
+let refused = 0;
+setInterval(() => {
+  const editor = net.connect(endpoint(endpoints[1]));
+  editor.on('connect', () => {
+    refused = 0;
+    editor.destroy();
+  });
+  editor.on('error', (error) => {
+    refused = error.code === 'ECONNREFUSED' ? refused + 1 : 0;
+    if (refused === 2) process.exit(1);
+  });
+}, 1000);

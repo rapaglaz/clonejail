@@ -36,7 +36,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 | A remaining volume | Report the manual removal command and keep the state file | `TestClean` |
 | The language of the browser is not English | The redirect sets a cookie, so the editor is in English | `TestSession` |
 | Editor accepts anonymous access or rejects the token | Refuse the session. Require 403 without the token and 200 or 302 with it | `TestEditor` |
-| A token in process arguments or a reusable redirect | Pass the token by environment to the VM and redirect the browser once | `TestSession`, `TestBrowser` |
+| A token in process arguments or a reusable redirect | Pass the token by environment only to the editor, not to the whole VM, and redirect the browser once | `TestSession`, `TestBrowser` |
 | The browser never asks for the redirect | Its port closes after 30 seconds, the session continues | `TestRedirectLimit` |
 | The editor opens in a normal window | Pass the option for a private window to each browser | `TestBrowser` |
 | `--browser none` | Only the printed link. No browser starts | `TestBrowser` |
@@ -69,12 +69,19 @@ of the installed Apple container and the local image. CI runs only the first gro
 | `update` without consent or with a failed build | The current image stays | `TestUpdate` |
 | `doctor` without the command, service or image | A hint, status 1 and no command that changes something | `TestDoctor` |
 | VM output with control characters, an imitated question, the complete token in a line or an endless line | Filter, prefix, token replaced, limit, no wrapping in the terminal | `TestVMLog`, `TestScreen`, `TestLogOfSession` |
+| The terminal is stopped, for example with Ctrl+S | The log waits in a file of the VM, so the editor continues | `TestAppleSession` |
+| Code in the editor VM closes `/work` for other users | `open` works again, because the main process does not start in `/work` | `TestSession`, `TestAppleSession` |
+| The editor ends on its own | The VM ends with it, and so does the session. The code is kept | `TestAppleSession` |
+| The command that shows the log of the editor fails | A warning, the session continues | `TestLogOfSession`, `TestAppleSession` |
+| The probe has not passed | The editor server does not start | `TestSession`, `TestFailures` |
+| Hostile code fills the disk of the Mac from the editor VM | The main process has its own user, `/tmp` and the home directory have a size limit, and the kernel is silent | `TestSession`, `TestAppleSession` |
 | The VM ends on its own | Close the ports, keep the code. If `open` hangs, this can take about 30 seconds longer | `TestVMStops` |
 
 ## Real Apple VMs
 
 `TestAppleDownload` checks the same test server on the Mac before and after the firewall rules.
-The registry must remain reachable and the ranges for documentation must be refused. The probe must detect an internet route in this VM.
+The registry must remain reachable and the ranges for documentation must be refused. The probe must detect an internet route, a writable root disk
+and access to the log on the Mac in this VM, because it has no protection against the last two.
 The test substitutes a local fixture for Git and runs the image's fetch script with npm, pnpm and Bun.
 Each manager must create its lockfile without creating the postinstall marker. pnpm must not run `.pnpmfile.mjs`.
 Bun must install a local dependency with only one of `packageManager`, `bun.lock` or `bun.lockb`. It must leave the
@@ -87,7 +94,6 @@ In a separate offline VM, running each postinstall script explicitly must create
 pnpm must run its hook and Bun must run the scanner even with `--ignore-scripts`. A test with `bun test` must read
 the dependency from the flat `node_modules` of the download VM. `bun pm trust` must compile a native module without a network,
 and so must `npm rebuild` if the package is already trusted and the project turns off its scripts.
-An access error during the socket check must give an inconclusive result.
 
 `TestApplePullRequest` downloads the first pull request of `octocat/Hello-World`, which comes from a fork. In a VM without a network,
 the branch `pr-1` must be at the known commit and must differ from the default branch.
@@ -97,6 +103,15 @@ the branch `pr-1` must be at the known commit and must differ from the default b
 `TestAppleSession` clones `octocat/Hello-World` over HTTPS. Only the browser launcher is replaced. Each step is a separate
 process in a terminal. The test checks the probe, the editor response, the application port and a connection attempt
 from the VM. It writes one file to `/work` and one to the home directory, then answers the question after Ctrl+C with Enter.
+Before that it closes `/work` for other users, and `open` must still work.
+As `node`, it looks for writable files and directories: only `/work`, `/tmp`, the home directory, `/dev/shm` and `/dev/mqueue`
+are allowed, and the first four must have their own size limit. Small writes to other places of the root disk must fail, and so must
+mounting it again. A text that is written to all open outputs in the VM must reach the terminal, but not the log that
+Apple container saves on the Mac.
+While the terminal is stopped, the editor must answer, and the last line of the log must appear afterwards.
+When only the command that shows the log is killed, the session must continue and the editor must answer. When the editor ends,
+the VM and the session must end. After SIGKILL and `clean`, no command that shows the log may be left.
+An access error during the check of a path must give an inconclusive result of the probe.
 The server must read `image/settings.json`, know its theme and the extension with the shortcuts, and answer a German
 browser in English when the cookie is set.
 After `open` the first file is there, the second one is not, and the VM is still offline.
@@ -110,6 +125,8 @@ A crash of the Mac is not tested. SIGKILL, a left VM and a simulated failure of 
 `TestUpdate` uses a fake build. The real build needs the consent of the owner to the license.
 A fake also replaces the start of the service. A test with the real one would have to stop the service first, and with it
 the containers of other programs.
+
+The option that keeps messages of the kernel out of the log on the Mac is checked only as an argument.
 
 The program checks isolation at every start of the editor VM with the probe. It does not compare the full engine configuration
 or monitor later changes. The tests do not cover every private subnet, browser policies or isolation of cookies

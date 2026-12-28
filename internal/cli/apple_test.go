@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -82,6 +83,8 @@ node /opt/clonejail/probe.js > /tmp/online || status=$?
 test "$status" = 1
 grep -qx 'FAIL no network interface' /tmp/online
 grep -qx 'FAIL no route to the internet' /tmp/online
+grep -qx 'FAIL no writable root disk' /tmp/online
+grep -qx 'FAIL no access to the log on the Mac' /tmp/online
 mkdir /tmp/tools
 cat >/tmp/tools/git <<'GIT'
 #!/bin/sh
@@ -259,12 +262,6 @@ if bun pm trust native; then exit 1; fi
 echo 'ignore-scripts=true' >.npmrc
 npm rebuild native --ignore-scripts=false
 test "$(node -p "require('./$module')")" = 42
-# Denied access to a socket proves nothing about its presence.
-status=0
-node -e 'require("node:fs").lstatSync = () => { throw Object.assign(Error(), {code:"EACCES"}) }
-require("/opt/clonejail/probe.js")' > /tmp/unclear || status=$?
-test "$status" = 2
-grep -qxF '??   no Docker socket' /tmp/unclear
 echo verified`
 	if out := run("vm", "--network", "none", imageTag(), "sh", "-ec", control); !strings.Contains(out, "verified") {
 		t.Fatal(out)
@@ -298,7 +295,7 @@ test -n "$(find logs -mindepth 1 -newer ~/.clonejail-token)"
 theme="$(node -p 'JSON.parse(require("node:fs").readFileSync("Machine/settings.json"))["workbench.colorTheme"]')"
 grep -qF "\"id\":\"$theme\"" ~/.vscode/cli/serve-web/*/extensions/theme-defaults/package.json
 ~/.vscode/cli/serve-web/*/bin/code-server --list-extensions | grep -qx clonejail.keybindings`
-	s.must(t, "exec", s.name("vm"), "sh", "-ec", settings)
+	s.must(t, "exec", "--user", "node", s.name("vm"), "sh", "-ec", settings)
 
 	link := regexp.MustCompile(`http://127\.0\.0\.1:\d+/\?tkn=\w+`).FindString(output)
 	for _, test := range []struct {
@@ -324,6 +321,54 @@ grep -qF "\"id\":\"$theme\"" ~/.vscode/cli/serve-web/*/extensions/theme-defaults
 		}
 	}
 	t.Log("editor in English with the settings and shortcuts of the image")
+}
+
+// Hostile code runs as node. Each place that it can write to needs a limit, also the output that ends in a file on the Mac.
+func (s session) checkDisk(t *testing.T, c *console) {
+	t.Helper()
+	vm := s.name("vm")
+	// The mount points with a file or directory that node can write to or owns. "/" is the root disk, which can grow up to 500 GB.
+	const places = `find / \( -path /proc -o -path /sys \) -prune -o \( -type d -o -type f \) \( -writable -o -user node \) -exec stat -c %m {} + 2>/dev/null | sort -u`
+	if got := strings.Fields(s.must(t, "exec", "--user", "node", vm, "sh", "-c", places)); !slices.Equal(got, []string{"/dev/mqueue", "/dev/shm", "/home/node", "/tmp", "/work"}) {
+		t.Errorf("writable places: %v", got)
+	}
+	// Small writes, so that a missing protection does not fill the disk of the Mac.
+	const write = `for dir in / /home /opt/clonejail /run /run/clonejail /run/lock /usr/local/bin /var/tmp; do
+    if head -c 65536 /dev/zero >"$dir/filler"; then echo "written to $dir"; rm "$dir/filler"; fi
+done 2>/dev/null
+if chmod u+w /usr/local/bin/code 2>/dev/null; then echo "changed the editor"; fi
+mount -o remount,rw / 2>/dev/null && echo "root mounted again"
+limit() {
+    size="$(df -k --output=size "$1" | tail -n 1)"
+    test "$size" -le "$(($2 * 1024))" || echo "$1 has $size KB, the limit is $2 MB"
+}
+limit /tmp 1024
+limit /home/node 1024
+limit /dev/shm 64
+limit /work 20480
+head -c 65536 /dev/zero >/tmp/filler && rm /tmp/filler && echo "control written"`
+	if got := s.must(t, "exec", "--user", "node", vm, "sh", "-c", write); got != "control written\n" {
+		t.Errorf("root disk: %s", got)
+	}
+	// Apple container saves the output of the main process on the Mac without a limit.
+	const output = `for stream in /proc/[0-9]*/fd/[12]; do (echo "written to a stream" >>"$stream") 2>/dev/null; done; true`
+	s.must(t, "exec", "--user", "node", vm, "sh", "-c", output)
+	c.expect(t, "written to a stream") // the control: the file with the log of the editor is shown in the terminal
+	if got := s.must(t, "logs", vm); strings.Contains(got, "written to a stream") {
+		t.Error("the VM can write to its log on the Mac")
+	}
+	// Denied access to a path proves nothing about it. This VM passed the probe, so the rest of the answers is known.
+	const unclear = `status=0
+node -e 'require("node:fs").lstatSync = () => { throw Object.assign(Error(), {code:"EACCES"}) }
+require("/opt/clonejail/probe.js")' >/tmp/unclear || status=$?
+test "$status" = 2
+grep -qxF '??   no Docker socket' /tmp/unclear
+grep -qxF '??   no writable root disk' /tmp/unclear
+grep -qxF 'ok   no access to the log on the Mac' /tmp/unclear`
+	s.must(t, "exec", "--user", "node", vm, "sh", "-ec", unclear)
+	if !t.Failed() {
+		t.Log("root disk and log on the Mac closed for the code in the VM")
+	}
 }
 
 // Every Mac has a default browser. This proves that the question to macOS works, the other tests replace the answer.
@@ -397,7 +442,7 @@ func TestAppleSession(t *testing.T) {
 	offline := func() {
 		t.Helper()
 		const connect = `require('node:net').connect(443,'1.1.1.1').on('connect',()=>process.exit(1)).on('error',e=>process.exit(e.code==='ENETUNREACH'?0:2))`
-		s.must(t, "exec", vm, "node", "-e", connect)
+		s.must(t, "exec", "--user", "node", vm, "node", "-e", connect)
 	}
 
 	c := step("start")
@@ -406,9 +451,27 @@ func TestAppleSession(t *testing.T) {
 	}
 	c.expect(t, "Ctrl+C deletes")
 	s.checkEditor(t, c.String())
-	s.must(t, "exec", vm, "test", "-d", "/work/repo/.git")
+	s.must(t, "exec", "--user", "node", vm, "test", "-d", "/work/repo/.git")
 	offline()
-	s.must(t, "exec", "-d", vm, "node", "-e", `require("node:http").createServer((_,r)=>r.end("ready")).listen(`+s.port+`,"127.0.0.1")`)
+	s.checkDisk(t, c)
+	// A stopped terminal must not stop the editor. The text is more than all pipes on the way can hold.
+	c.press(t, "\x13")
+	s.must(t, "exec", "--user", "node", vm, "sh", "-ec", "yes 'a line for a stopped terminal' | head -n 100000 >>"+editorLog+"; echo last line >>"+editorLog)
+	time.Sleep(2 * time.Second)
+	if strings.Contains(c.String(), "last line") {
+		t.Fatal("the terminal was not stopped")
+	}
+	s.checkEditor(t, c.String())
+	c.press(t, "\x11")
+	c.expect(t, "last line")
+	// The command that shows the log can fail alone. The editor still works, so the session must go on.
+	command := "^container exec --user node " + vm + " sh -c .*tail"
+	if err := exec.Command("/usr/bin/pkill", "-KILL", "-f", command).Run(); err != nil {
+		t.Fatal("no command for the log:", err)
+	}
+	c.expect(t, "The log of the editor ended")
+	s.checkEditor(t, c.String())
+	s.must(t, "exec", "-d", "--user", "node", vm, "node", "-e", `require("node:http").createServer((_,r)=>r.end("ready")).listen(`+s.port+`,"127.0.0.1")`)
 	client := http.Client{Timeout: 2 * time.Second}
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(150 * time.Millisecond) {
 		if r, err := client.Get("http://127.0.0.1:" + s.port + "/"); err == nil {
@@ -424,7 +487,8 @@ func TestAppleSession(t *testing.T) {
 	}
 	status(active)
 	// No sync here: the orderly stop has to save the last write.
-	s.must(t, "exec", vm, "sh", "-c", "touch /home/node/temporary; echo mine >/work/repo/change")
+	// The volume keeps the mode of /work. The user of the main process cannot enter it then, but the session must open again.
+	s.must(t, "exec", "--user", "node", vm, "sh", "-ec", "chmod 700 /work; touch /home/node/temporary; echo mine >/work/repo/change")
 	c.press(t, "\x03")
 	finish(c, "\n")
 	if err := s.require(t.Context(), "vm"); !errors.Is(err, missing) {
@@ -436,21 +500,32 @@ func TestAppleSession(t *testing.T) {
 	reopened := func() *console {
 		t.Helper()
 		c := step("open")
-		s.must(t, "exec", vm, "sh", "-c", `test "$(cat /work/repo/change)" = mine && test ! -e /home/node/temporary`)
+		s.must(t, "exec", "--user", "node", vm, "sh", "-c", `test "$(cat /work/repo/change)" = mine && test ! -e /home/node/temporary`)
 		offline()
 		return c
 	}
 	c = reopened()
 	c.cmd.Process.Kill()
 	c.end(t)
-	// A known limit: the log command survives kill -9 and does nothing. The test must not leave it behind.
-	if err := exec.Command("/usr/bin/pkill", "-f", "^container logs --follow "+vm+"$").Run(); err != nil {
-		t.Error("no log command of the killed session:", err)
-	}
 	status(interrupted)
 	finish(step("clean"), "y\n")
 	status(saved)
+	// The command that shows the log can survive kill -9, but not the removal of the VM.
+	for deadline := time.Now().Add(10 * time.Second); exec.Command("/usr/bin/pgrep", "-f", command).Run() == nil; time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the command for the log remains after clean")
+		}
+	}
 	t.Log("change kept, home directory new, killed session cleaned")
+
+	// bridge.js has to end the VM when the editor ends.
+	c = reopened()
+	s.must(t, "exec", "--user", "node", vm, "pkill", "-x", "code")
+	if code := c.end(t); code == 0 || !strings.Contains(c.String(), "the VM stopped on its own") {
+		t.Fatalf("status %d, the end of the editor was not noticed", code)
+	}
+	status(saved)
+	t.Log("the VM ends with the editor")
 
 	// Apple container can finish a start after kill -9 and clean.
 	s.must(t, append(append([]string{"run", "-d", "--progress", "none", "--name", vm, "--network", "none", "--cap-drop", "ALL", "-v", s.name("work") + ":/work"}, s.labels("vm")...), imageTag(), "sleep", "600")...)

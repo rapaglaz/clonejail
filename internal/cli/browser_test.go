@@ -52,7 +52,7 @@ func TestBrowser(t *testing.T) {
 				t.Errorf("got %q, want %q", got, test.want)
 			}
 			link, token, calls := f.get("opened"), f.get("token"), f.get("calls")
-			if strings.Contains(calls, token) || strings.Contains(link, "?tkn=") || !strings.Contains(calls, "start.sh repo "+port+"\n") {
+			if strings.Contains(calls, token) || strings.Contains(link, "?tkn=") || !strings.Contains(calls, "app.sock 127.0.0.1:"+port+"\n") {
 				t.Error("token in arguments or wrong port", calls)
 			}
 			client := http.Client{Timeout: 2 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}

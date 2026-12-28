@@ -10,8 +10,13 @@ the local image, the tools in it and other processes of your account.
 - The download VM uses nftables to block private network ranges and the ranges for documentation.
   It allows DNS to its configured resolver and public IPv4 traffic. It drops privileges before Git and the package manager run.
   Installation scripts, pnpm hooks and the Bun scanner configured by the repository are disabled.
-- The second VM runs as `node` with `--network none` and `--cap-drop ALL`. Only the session volume is mounted.
+- The second VM runs with `--network none` and `--cap-drop ALL`. The editor and all commands in it run as `node`, and only the
+  main process, which forwards the connections, as the user `bridge`. Only the session volume is mounted.
   No Mac directory, SSH agent or host credentials are passed into the VM.
+- In this VM `node` can write only to `/work` (20 GB), `/tmp` and the home directory (1 GB each, in the memory of the VM)
+  and `/dev/shm` (64 MB). The root disk has no limit, so nothing on it is writable for `node`, and the image has no setuid programs.
+  The main process does not belong to `node`, because its output ends in a file on the Mac that has no limit. The editor
+  writes its log to a file in the home directory, and clonejail shows it.
 - A probe inside the VM runs once before the local ports open. A failed, missing or inconclusive result stops
   startup. The editor must reject a request without the token and accept one with it.
 - Two TCP listeners on `127.0.0.1` forward traffic to Unix sockets of the VM. A temporary third listener redirects
@@ -40,12 +45,17 @@ the local image, the tools in it and other processes of your account.
   after `clonejail clean`. A saved session is `interrupted` again, so repeat `clonejail clean`. After an unfinished download
   the state file is already deleted. The late VM is `unknown`, `clean` skips it and it has network access. `clonejail doctor`
   prints the command that deletes it.
-- Only `/work` has a size limit of 20 GB. The root disk of a VM can grow up to about 500 GB in Apple container 1.8.0, so
-  hostile code can fill the disk of the Mac. Ctrl+C deletes the VM together with this disk.
+- In the download VM only `/work` has a size limit of 20 GB. Its root disk can grow up to about 500 GB in Apple container 1.8.0,
+  and its output is saved on the Mac without a limit. A hostile server or package can fill the disk of the Mac in this way
+  until the download ends. clonejail stops it after 20 minutes, but not when clonejail itself was killed or crashed. Then the VM
+  runs until `clonejail clean`. The removal of the VM deletes both.
+- In the editor VM the permissions of the files protect the root disk. A read-only disk is not possible, because Apple container
+  reaches the published sockets only there. Code that becomes root in this VM can fill the disk of the Mac.
+- More than 1 GB in `/tmp` or in the home directory of the editor VM is an error. Both use the 4 GB memory of the VM.
 - The firewall of the download VM cannot detect a redirect to the Mac from a public address. Do not create one with
   `container system dns create --localhost`.
-- After SIGKILL an idle process `container logs --follow` can stay. It holds neither the VM nor the session.
-  Find it with `pgrep -fl 'container logs --follow clonejail-'` and stop it with `kill`.
+- After SIGKILL a process `container exec` can stay as long as the VM. `clonejail clean` removes the VM, and the process ends with it.
+- While the terminal is stopped, for example with Ctrl+S, clonejail cannot remove the VM, also after SIGTERM. Ctrl+Q continues it.
 - Unsaved changes in the browser are lost at Ctrl+C. Save the files first.
 - An `unknown` session keeps its code, but `open` refuses it. What happens with it is your decision.
 - Avoid concurrent image builds because they share the Apple builder. clonejail never deletes an old image. After

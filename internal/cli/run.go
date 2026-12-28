@@ -21,6 +21,9 @@ import (
 
 const scripts = "/opt/clonejail/"
 
+// start.sh writes to it. The home directory of the editor VM has a size limit.
+const editorLog = "/home/node/.clonejail.log"
+
 // The first start can download about 700 MB, mostly for the kernel.
 const startLimit = 20 * time.Minute
 
@@ -336,12 +339,27 @@ func (s session) runVM(ctx context.Context) error {
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		return err
 	}
-	if err := s.launch(ctx, "vm", 2*time.Minute, io.Discard, "-d", "--init", "--network", "none", "-c", "4", "-e", "CLONEJAIL_TOKEN",
+	// Only /work, /tmp, the home directory and /dev/shm are writable for node, and each has a limit. The root disk has none.
+	// It cannot be read-only, because Apple container reaches the sockets only there. So they belong to another user.
+	// loglevel: messages of the kernel would go to a file on the Mac that has no limit.
+	// workdir: code in the VM can close /work for bridge, and the VM would not start again.
+	if err := s.launch(ctx, "vm", 2*time.Minute, io.Discard, "-d", "--init", "--network", "none", "-c", "4", "--user", "bridge", "--workdir", "/",
+		"--tmpfs", "/tmp:size=1g", "--tmpfs", "/home/node:size=1g", "--kernel-arg", "loglevel=0",
 		"--publish-socket", dir+"/web.sock:/run/clonejail/web.sock", "--publish-socket", dir+"/app.sock:/run/clonejail/app.sock",
-		imageTag(), scripts+"start.sh", "repo", s.port); err != nil {
+		imageTag(), "node", scripts+"bridge.js", "/run/clonejail/web.sock", "/tmp/editor.sock", "/run/clonejail/app.sock", "127.0.0.1:"+s.port); err != nil {
 		return err
 	}
 	if err := s.require(ctx, "vm"); err != nil {
+		return err
+	}
+	var probe strings.Builder
+	if err := s.container(ctx, probeLimit, &vmLog{out: s.out, copy: &probe}, "exec", "--user", "node", s.name("vm"), "node", scripts+"probe.js"); err != nil || !strings.Contains(probe.String(), "ok   no network interface") {
+		return errors.Join(errors.New("isolation check failed"), err)
+	}
+	s.out.done("Isolation checked")
+	// Apple container saves the output of the main process on the Mac without a limit, so start.sh writes to a file in the VM.
+	// A stopped terminal then holds only the command that shows this file, and not the editor.
+	if err := s.container(ctx, time.Minute, io.Discard, "exec", "-d", "--user", "node", "-e", "CLONEJAIL_TOKEN", s.name("vm"), scripts+"start.sh", "repo"); err != nil {
 		return err
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -350,15 +368,11 @@ func (s session) runVM(ctx context.Context) error {
 	defer func() { cancel(); <-followed }()
 	go func() {
 		defer close(followed)
-		_ = s.container(ctx, 24*time.Hour, &vmLog{out: s.out, token: s.token}, "logs", "--follow", s.name("vm"))
+		// The file may not exist yet.
+		_ = s.container(ctx, 24*time.Hour, &vmLog{out: s.out, token: s.token}, "exec", "--user", "node", s.name("vm"), "sh", "-c", ": >>"+editorLog+"; exec tail -n +1 -f "+editorLog)
 		if ctx.Err() == nil {
-			s.out.warn("The log of the VM ended, the session continues.")
+			s.out.warn("The log of the editor ended, the session continues while the VM runs.")
 		}
 	}()
-	var probe strings.Builder
-	if err := s.container(ctx, probeLimit, &vmLog{out: s.out, copy: &probe}, "exec", s.name("vm"), "node", scripts+"probe.js"); err != nil || !strings.Contains(probe.String(), "ok   no network interface") {
-		return errors.Join(errors.New("isolation check failed"), err)
-	}
-	s.out.done("Isolation checked")
 	return s.serve(ctx)
 }
