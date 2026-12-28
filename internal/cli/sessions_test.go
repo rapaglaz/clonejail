@@ -1182,20 +1182,45 @@ func TestBusyPort(t *testing.T) {
 }
 
 func TestVMStops(t *testing.T) {
-	f := setup(t, "")
-	port := freePort(t)
-	c := f.working(t, sample, "--port", port)
-	s := f.current(sample)
-	write(f.dir+"/stopped", "yes")
-	if status := c.end(t); status != 1 || !strings.Contains(c.String(), "stopped on its own") || strings.Contains(c.String(), "[y/N]") {
-		t.Fatal(status, c)
+	for _, test := range []struct {
+		name, log, want string
+		starting        bool // before the editor answers
+	}{
+		{name: "editor ended", log: "clonejail: the editor ended\n", want: "✗ the editor ended on its own\r\n"},
+		{name: "bridge.js failed", log: "Error: boom\x1b[2J\n    at x\n", want: "✗ the VM stopped on its own\r\nvm │ Error: boom[2J\r\nvm │     at x\r\n"},
+		{name: "part of the line", log: "Error: clonejail: the editor ended\n", want: "✗ the VM stopped on its own\r\nvm │ Error: clonejail: the editor ended\r\n"},
+		{name: "no log", want: "✗ the VM stopped on its own\r\n"},
+		{name: "during the start", log: "Error: boom\n", want: "✗ the VM stopped on its own\r\nvm │ Error: boom\r\n", starting: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := setup(t, "")
+			t.Setenv("NO_COLOR", "1")
+			port := freePort(t)
+			var c *console
+			if test.starting {
+				c = f.console(t, sample, "--port", port)
+				f.wait(t, "token")
+			} else {
+				c = f.working(t, sample, "--port", port)
+			}
+			s := f.current(sample)
+			write(f.dir+"/vm-log", test.log)
+			write(f.dir+"/stopped", "yes")
+			stopped := time.Now()
+			if status := c.end(t); status != 1 || !strings.HasSuffix(c.String(), test.want) || strings.Contains(c.String(), "[y/N]") {
+				t.Fatal(status, c)
+			}
+			if took := time.Since(stopped); took > 20*time.Second {
+				t.Errorf("noticed only after %s", took)
+			}
+			if conn, err := net.Dial("tcp4", "127.0.0.1:"+port); err == nil {
+				conn.Close()
+				t.Error("port still open")
+			}
+			f.left(t, "work")
+			f.status(t, s, saved)
+		})
 	}
-	if conn, err := net.Dial("tcp4", "127.0.0.1:"+port); err == nil {
-		conn.Close()
-		t.Error("port still open")
-	}
-	f.left(t, "work")
-	f.status(t, s, saved)
 }
 
 // It checks the colours and the empty lines around the messages, and that NO_COLOR gives the same text without colours.

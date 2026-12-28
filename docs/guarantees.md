@@ -81,7 +81,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 | Hostile code fills the disk of the Mac from the download VM | The root disk is read-only, `/work`, `/tmp` and the home directory have a size limit, only the first 10 MB and the last 4 KB of the output reach the Mac, and the kernel is silent. The download continues after the limit of the output, and its status counts | `TestSession`, `TestAppleDownload`, `TestAppleDownloadEnd` |
 | The cache of a package manager cannot be deleted | A warning, the code is kept | `TestAppleDownloadEnd` |
 | The download leaves a process in the background | Stop it, the download ends at once | `TestAppleDownloadEnd` |
-| The VM ends on its own | Close the ports, keep the code. If `open` hangs, this can take about 30 seconds longer | `TestVMStops` |
+| The VM ends on its own, also before the editor answers | Close the ports, keep the code. Say that the editor ended, or show the last output of the main process. If `open` hangs, this can take about 30 seconds longer | `TestVMStops` |
 
 ## Real Apple VMs
 
@@ -122,7 +122,7 @@ mounting it again. A text that is written to all open outputs in the VM must rea
 Apple container saves on the Mac.
 While the terminal is stopped, the editor must answer, and the last line of the log must appear afterwards.
 When only the command that shows the log is killed, the session must continue and the editor must answer. When the editor ends,
-the VM and the session must end. SIGTERM must remove the VM while the terminal is stopped. After SIGKILL and `clean`, no command that shows the log may be left.
+the VM and the session must end, and the message must name the editor. SIGTERM must remove the VM while the terminal is stopped. After SIGKILL and `clean`, no command that shows the log may be left.
 An access error during the check of a path must give an inconclusive result of the probe.
 The server must read `image/settings.json`, know its theme and the extension with the shortcuts, and answer a German
 browser in English when the cookie is set.

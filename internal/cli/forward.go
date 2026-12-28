@@ -9,6 +9,8 @@ import (
 	"net"
 	"net/http"
 	"os/exec"
+	"slices"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -48,13 +50,54 @@ func (s session) watch(ctx context.Context) error {
 		}
 		vm, err := quiet.find(ctx, "vm")
 		if err == missing || err == nil && vm.Status.State == "stopped" {
-			return errors.New("the VM stopped on its own")
+			return s.whyStopped(ctx)
 		}
 		if err != nil && ctx.Err() == nil && !warned {
 			warned = true
 			s.out.warn("Cannot check the VM, the session continues: %v", err)
 		}
 	}
+}
+
+// whyStopped reads what bridge.js wrote at its end. This log goes away with the VM. Code in the VM cannot write to it, but it
+// can stop the editor, so the message names no reason for that.
+func (s session) whyStopped(ctx context.Context) error {
+	stopped := errors.New("the VM stopped on its own")
+	quiet := s
+	quiet.out = newScreen(io.Discard)
+	var text, shown strings.Builder
+	if quiet.container(ctx, short, &text, "logs", s.name("vm")) != nil {
+		return stopped
+	}
+	if slices.Contains(strings.Split(text.String(), "\n"), "clonejail: the editor ended") {
+		return errors.New("the editor ended on its own")
+	}
+	// A part of the error, because it is printed after the removal, so a stopped terminal cannot delay that.
+	log := vmLog{out: newScreen(&shown)}
+	io.WriteString(&log, strings.TrimSpace(text.String()))
+	log.close()
+	if shown.Len() == 0 {
+		return stopped
+	}
+	return fmt.Errorf("%w\n%s", stopped, strings.TrimSuffix(shown.String(), "\n"))
+}
+
+// ready waits for the editor, but not for one in a VM that has already ended.
+func (s session) ready(ctx context.Context, web, link string) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	ended := make(chan error, 1)
+	go func() {
+		err := s.watch(ctx)
+		cancel()
+		ended <- err
+	}()
+	err := reachable(ctx, web, link)
+	cancel()
+	if stopped := <-ended; stopped != nil {
+		return stopped
+	}
+	return err
 }
 
 // listen takes another free port when somebody on the Mac uses this one. Listening alone does not show it: macOS
@@ -88,7 +131,7 @@ func (s session) serve(ctx context.Context) error {
 		}
 	}
 	link := web + "?tkn=" + s.token
-	if err := reachable(ctx, web, link); err != nil {
+	if err := s.ready(ctx, web, link); err != nil {
 		return err
 	}
 	if app != "http://127.0.0.1:"+s.port+"/" {

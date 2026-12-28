@@ -41,6 +41,10 @@ setInterval(() => {
   });
   editor.on('error', (error) => {
     refused = error.code === 'ECONNREFUSED' ? refused + 1 : 0;
-    if (refused === 2) process.exit(1);
+    if (refused === 2) {
+      // clonejail looks for exactly this line
+      console.error('clonejail: the editor ended');
+      process.exit(1);
+    }
   });
 }, 1000);

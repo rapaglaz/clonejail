@@ -586,7 +586,7 @@ grep -q '^cp: .*\.bashrc' /tmp/home/.clonejail.log`
 	// bridge.js has to end the VM when the editor ends.
 	c = reopened()
 	s.must(t, "exec", "--user", "node", vm, "pkill", "-x", "code")
-	if code := c.end(t); code == 0 || !strings.Contains(c.String(), "the VM stopped on its own") {
+	if code := c.end(t); code == 0 || !strings.Contains(c.String(), "the editor ended on its own") {
 		t.Fatalf("status %d, the end of the editor was not noticed", code)
 	}
 	status(saved)
