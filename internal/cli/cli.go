@@ -142,7 +142,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return misuse(stderr, "Invalid name", target)
 		}
 	case "completion", "completions":
-		const known = "%s: %q\n  clonejail completion bash|zsh|fish\n"
+		// One command in each line, because a shell would run "bash|zsh|fish" as a pipe
+		const known = "%s: %q\n  clonejail completion bash\n  clonejail completion zsh\n  clonejail completion fish\n"
 		if len(rest) == 0 {
 			fmt.Fprintf(stderr, known, "Missing shell after", command)
 			return 2

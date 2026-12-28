@@ -42,8 +42,8 @@ cd clonejail
 mise run install
 ```
 
-This also installs the completions for bash, zsh and fish. After the other installations, `clonejail completion bash|zsh|fish`
-shows the line for the configuration of your shell, see [Shell completions](docs/usage.md#shell-completions).
+This also installs the completions for bash, zsh and fish. After the other installations, `clonejail completion fish`
+(or `zsh`, `bash`) shows the line for the configuration of your shell, see [Shell completions](docs/usage.md#shell-completions).
 
 To run from the checkout without installation, use `mise run build` and `./dist/clonejail`.
 

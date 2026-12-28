@@ -149,7 +149,7 @@ Output of programs that you start in the editor stays in the editor.
 
 ## Shell completions
 
-`clonejail completion bash|zsh|fish` shows the line below for one shell and changes nothing. In a pipe or a file it prints the
+`clonejail completion` with `bash`, `zsh` or `fish` shows the line below for this shell and changes nothing. In a pipe or a file it prints the
 completion itself. Add the line of your shell to its configuration, after the lines that put `clonejail` into `PATH`, for
 example `mise activate`. It works in a new terminal:
 
@@ -157,7 +157,8 @@ example `mise activate`. It works in a new terminal:
 # fish: ~/.config/fish/config.fish
 clonejail completion fish | source
 
-# zsh: ~/.zshrc, after compinit
+# zsh: ~/.zshrc, after compinit. Oh My Zsh and similar frameworks run it, otherwise add the first line too
+autoload -Uz compinit && compinit
 eval "$(clonejail completion zsh)"
 
 # bash: ~/.bashrc
@@ -165,7 +166,7 @@ eval "$(clonejail completion bash)"
 ```
 
 After an update of clonejail, a new terminal uses the completion of the new version. The bash of macOS reads `~/.bash_profile`
-instead of `~/.bashrc` in a new terminal, so use that file if it does not load `~/.bashrc`.
+instead of `~/.bashrc` in a new terminal, so add the line to that file if it does not load `~/.bashrc`.
 
 A file is the alternative, for example `clonejail completion fish > ~/.config/fish/completions/clonejail.fish`. The shell then does not
 run clonejail at the start, but you have to write the file again after each update.

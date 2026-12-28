@@ -34,8 +34,8 @@ func TestCompletion(t *testing.T) {
 func TestCompletionInTerminal(t *testing.T) {
 	for name, want := range map[string][]string{
 		"fish": {"~/.config/fish/config.fish", "\r\n  clonejail completion fish | source\r\n"},
-		"zsh":  {"~/.zshrc", "after compinit", "\r\n  eval \"$(clonejail completion zsh)\"\r\n"},
-		"bash": {"~/.bashrc", "~/.bash_profile", "\r\n  eval \"$(clonejail completion bash)\"\r\n"},
+		"zsh":  {"~/.zshrc", "after compinit", "\r\n  autoload -Uz compinit && compinit\r\n", "\r\n  eval \"$(clonejail completion zsh)\"\r\n"},
+		"bash": {"~/.bashrc", "add the line to ~/.bash_profile instead", "\r\n  eval \"$(clonejail completion bash)\"\r\n"},
 	} {
 		f := setup(t, "")
 		t.Setenv("NO_COLOR", "1")
