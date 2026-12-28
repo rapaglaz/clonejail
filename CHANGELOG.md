@@ -1,3 +1,25 @@
+## [0.5.0](https://github.com/rapaglaz/clonejail/compare/v0.4.1...v0.5.0) (2026-12-28)
+
+### Features
+
+* highlight the important messages of a session ([#35](https://github.com/rapaglaz/clonejail/issues/35)) ([856cbd7](https://github.com/rapaglaz/clonejail/commit/856cbd7ad3458939c0bc079d28d9c818a808fe56))
+* print shell completions for bash, zsh and fish ([#38](https://github.com/rapaglaz/clonejail/issues/38)) ([96e29c0](https://github.com/rapaglaz/clonejail/commit/96e29c0eccc14047555a034d515c678658d13a1b))
+* say why a session ended on its own ([#43](https://github.com/rapaglaz/clonejail/issues/43)) ([e664bd4](https://github.com/rapaglaz/clonejail/commit/e664bd41a3290a39149854984db55ad2737d78f1))
+* start the Apple service automatically ([#33](https://github.com/rapaglaz/clonejail/issues/33)) ([20bd113](https://github.com/rapaglaz/clonejail/commit/20bd1134c4874a1aeba02224cda0920fab92cff0))
+
+### Bug Fixes
+
+* limit the disk space that the editor VM can use ([#39](https://github.com/rapaglaz/clonejail/issues/39)) ([b095652](https://github.com/rapaglaz/clonejail/commit/b0956520f93f360a944b7b099567c87d1da4fd04))
+* limit the download VM and keep the editor reachable ([#42](https://github.com/rapaglaz/clonejail/issues/42)) ([4893658](https://github.com/rapaglaz/clonejail/commit/489365875fae5b2311b6cdba5e5b1f1bdddaf7d2))
+* remove the VM while the terminal is stopped ([#41](https://github.com/rapaglaz/clonejail/issues/41)) ([f1ef49d](https://github.com/rapaglaz/clonejail/commit/f1ef49d471f17a59b17722d03f9f68fc16a3d1e1))
+* stop an open command that hangs ([#37](https://github.com/rapaglaz/clonejail/issues/37)) ([c7ffd3a](https://github.com/rapaglaz/clonejail/commit/c7ffd3a7919e6078a218bc596c1ade8bdd6cb591))
+
+### Documentation
+
+* remove the outdated note about Firefox Developer Edition ([#34](https://github.com/rapaglaz/clonejail/issues/34)) ([9e4e15e](https://github.com/rapaglaz/clonejail/commit/9e4e15e1f7b9104d16143ab625640a6f8d56cb02))
+* shorten the instructions for coding agents ([a5eaedf](https://github.com/rapaglaz/clonejail/commit/a5eaedf0cc261aea739abf8a3daa3cecba768ba4))
+* split the README ([#32](https://github.com/rapaglaz/clonejail/issues/32)) ([3e8f5cb](https://github.com/rapaglaz/clonejail/commit/3e8f5cb09fb620ed475123f79d7ddeba58376ef0))
+
 ## [0.4.1](https://github.com/rapaglaz/clonejail/compare/v0.4.0...v0.4.1) (2026-12-26)
 
 ### Bug Fixes
