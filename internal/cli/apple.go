@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -24,7 +25,11 @@ type session struct {
 	out          *screen
 }
 
-const short = 10 * time.Second
+const (
+	short = 10 * time.Second
+	// longer than WaitDelay, so that the command itself has ended
+	logLimit = 2 * time.Second
+)
 
 var missing = errors.New("resource missing")
 
@@ -43,9 +48,32 @@ func (s session) container(ctx context.Context, limit time.Duration, out io.Writ
 	if log, ok := out.(*vmLog); ok {
 		// The VM writes to both streams.
 		cmd.Stderr = log
-		defer log.close()
+		return errors.Join(runLogged(ctx, cmd, log), ctx.Err())
 	}
 	return errors.Join(cmd.Run(), ctx.Err())
+}
+
+// runLogged gives up the log when the terminal is stopped, for example with Ctrl+S. WaitDelay is not enough, because
+// Run also waits for a write that is blocked, and the VM would stay until somebody continues the terminal.
+func runLogged(ctx context.Context, cmd *exec.Cmd, log *vmLog) error {
+	ended := make(chan error, 1)
+	go func() {
+		err := cmd.Run()
+		log.close()
+		ended <- err
+	}()
+	select {
+	case err := <-ended:
+		return err
+	case <-ctx.Done():
+	}
+	select {
+	case err := <-ended:
+		return err
+	case <-time.After(logLimit):
+		log.silent.Store(true)
+		return nil // the caller adds the error of the context
+	}
 }
 
 func (s session) name(role string) string { return "clonejail-" + s.owner + "-" + role }
@@ -138,8 +166,23 @@ func (s session) remove(ctx context.Context, role string) error {
 	return err
 }
 
+// quietly shows the messages of the container commands after the removal, because a stopped terminal would block it.
+func (s session) quietly(removal func(session) error) error {
+	var messages bytes.Buffer
+	quiet := s
+	quiet.out = newScreen(&messages)
+	err := removal(quiet)
+	if messages.Len() > 0 {
+		// An error here must not make the removal look failed.
+		_, _ = s.out.Write(messages.Bytes())
+	}
+	return err
+}
+
 // removeVMs keeps the volume. It has its own deadline because the context of the session is already cancelled.
-func (s session) removeVMs() error {
+func (s session) removeVMs() error { return s.quietly(session.removeVMsNow) }
+
+func (s session) removeVMsNow() error {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	if err := errors.Join(s.remove(ctx, "vm"), s.remove(ctx, "fetch")); err != nil {
@@ -149,8 +192,10 @@ func (s session) removeVMs() error {
 }
 
 // deleteAll needs the lock. The state file goes last, when lists confirmed that nothing else is left.
-func (s session) deleteAll() error {
-	if err := s.removeVMs(); err != nil {
+func (s session) deleteAll() error { return s.quietly(session.deleteAllNow) }
+
+func (s session) deleteAllNow() error {
+	if err := s.removeVMsNow(); err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)

@@ -1,8 +1,11 @@
 package cli
 
 import (
+	"context"
+	"os/exec"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestVMLog(t *testing.T) {
@@ -76,5 +79,52 @@ func TestScreen(t *testing.T) {
 	}
 	if o := newScreen(&out); o.tty || o.color {
 		t.Fatal("colours without a terminal")
+	}
+}
+
+// stoppedScreen blocks the first write until the test continues it, like a terminal after Ctrl+S.
+type stoppedScreen struct {
+	text            strings.Builder
+	blocked, resume chan struct{}
+}
+
+func (w *stoppedScreen) Write(p []byte) (int, error) {
+	if w.text.Len() == 0 {
+		close(w.blocked)
+		<-w.resume
+	}
+	return w.text.Write(p)
+}
+
+// Lines that wait for a stopped terminal must not appear next to a question.
+func TestSilentLog(t *testing.T) {
+	w := &stoppedScreen{blocked: make(chan struct{}), resume: make(chan struct{})}
+	o := &screen{w: w}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	returned := make(chan struct{})
+	go func() {
+		defer close(returned)
+		log := &vmLog{out: o}
+		cmd := exec.CommandContext(ctx, "/usr/bin/printf", `one\ntwo\nthree\n`)
+		cmd.Stdout = log
+		runLogged(ctx, cmd, log)
+	}()
+	<-w.blocked
+	cancel()
+	select {
+	case <-returned:
+	case <-time.After(10 * time.Second):
+		close(w.resume)
+		t.Fatal("waits for the stopped terminal")
+	}
+	close(w.resume)
+	o.Write([]byte("question"))
+	time.Sleep(200 * time.Millisecond) // a line after the question would need a moment
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	// The first line was already on its way.
+	if got := w.text.String(); got != vmPrefix+"one\nquestion" {
+		t.Fatalf("%q", got)
 	}
 }

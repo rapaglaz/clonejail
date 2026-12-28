@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -531,6 +532,25 @@ func TestAppleSession(t *testing.T) {
 	s.must(t, append(append([]string{"run", "-d", "--progress", "none", "--name", vm, "--network", "none", "--cap-drop", "ALL", "-v", s.name("work") + ":/work"}, s.labels("vm")...), imageTag(), "sleep", "600")...)
 	status(interrupted)
 	finish(step("clean"), "y\n")
+	status(saved)
+	c = reopened()
+	// A stopped terminal must not keep the VM.
+	c.press(t, "\x13")
+	s.must(t, "exec", "--user", "node", vm, "sh", "-ec", "yes 'a line for a stopped terminal' | head -n 100000 >>"+editorLog+"; echo last line >>"+editorLog)
+	time.Sleep(2 * time.Second)
+	if strings.Contains(c.String(), "last line") {
+		t.Fatal("the terminal was not stopped")
+	}
+	c.cmd.Process.Signal(syscall.SIGTERM)
+	for deadline := time.Now().Add(30 * time.Second); !errors.Is(s.require(t.Context(), "vm"), missing); time.Sleep(200 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("VM not removed while the terminal is stopped")
+		}
+	}
+	c.press(t, "\x11")
+	if code := c.end(t); code != 0 {
+		t.Fatalf("status %d", code)
+	}
 	status(saved)
 	c = reopened()
 	c.press(t, "\x03")

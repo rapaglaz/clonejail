@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"unsafe"
 )
@@ -96,6 +97,8 @@ type vmLog struct {
 	copy  *strings.Builder // optional, for the answer of the probe
 	line  []byte
 	cut   bool
+	// silent drops the lines of a log that nobody waits for any more. They could appear next to a question.
+	silent atomic.Bool
 }
 
 func (l *vmLog) Write(p []byte) (int, error) {
@@ -135,7 +138,12 @@ func (l *vmLog) flush() {
 		// A wrapped line would continue in the first column without the prefix, so wrapping is off for this line.
 		line = "\x1b[?7l" + line + "\x1b[?7h"
 	}
-	io.WriteString(l.out, line+"\n")
+	l.out.mu.Lock()
+	defer l.out.mu.Unlock()
+	// Under the lock, because the log can become silent while this line waits for it.
+	if !l.silent.Load() {
+		io.WriteString(l.out.w, line+"\n")
+	}
 }
 
 // close prints a last line that has no end.

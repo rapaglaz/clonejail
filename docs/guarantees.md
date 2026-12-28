@@ -70,6 +70,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 | `doctor` without the command, service or image | A hint, status 1 and no command that changes something | `TestDoctor` |
 | VM output with control characters, an imitated question, the complete token in a line or an endless line | Filter, prefix, token replaced, limit, no wrapping in the terminal | `TestVMLog`, `TestScreen`, `TestLogOfSession` |
 | The terminal is stopped, for example with Ctrl+S | The log waits in a file of the VM, so the editor continues | `TestAppleSession` |
+| The session ends while the terminal is stopped and the log of the VM waits for it | Remove the VM, and an unfinished download, without waiting for the terminal. The messages and the question appear when it continues, without more lines of the log. The rest of the log can be lost | `TestStoppedTerminal`, `TestSilentLog`, `TestAppleSession` |
 | Code in the editor VM closes `/work` for other users | `open` works again, because the main process does not start in `/work` | `TestSession`, `TestAppleSession` |
 | The editor ends on its own | The VM ends with it, and so does the session. The code is kept | `TestAppleSession` |
 | The command that shows the log of the editor fails | A warning, the session continues | `TestLogOfSession`, `TestAppleSession` |
@@ -110,7 +111,7 @@ mounting it again. A text that is written to all open outputs in the VM must rea
 Apple container saves on the Mac.
 While the terminal is stopped, the editor must answer, and the last line of the log must appear afterwards.
 When only the command that shows the log is killed, the session must continue and the editor must answer. When the editor ends,
-the VM and the session must end. After SIGKILL and `clean`, no command that shows the log may be left.
+the VM and the session must end. SIGTERM must remove the VM while the terminal is stopped. After SIGKILL and `clean`, no command that shows the log may be left.
 An access error during the check of a path must give an inconclusive result of the probe.
 The server must read `image/settings.json`, know its theme and the extension with the shortcuts, and answer a German
 browser in English when the cookie is set.
