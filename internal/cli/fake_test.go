@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -165,6 +166,11 @@ func fake(dir string, args []string) int {
 		if fault == "build" {
 			return 1
 		}
+		pause("build-start")
+		if fault == "hang-build" {
+			write("builder-runs", "yes")
+		}
+		pause("build")
 	case args[0] == "builder":
 		if fault == "builder-stays" {
 			return 1
@@ -245,7 +251,11 @@ func fake(dir string, args []string) int {
 			kind = "volumes"
 		}
 		rows := []any{map[string]any{"id": "unrelated", "configuration": map[string]any{"labels": map[string]string{}}}}
-		if state := map[string]string{"builder": "running", "builder-stopped": "stopped"}[fault]; state != "" && kind == "containers" {
+		state := map[string]string{"builder": "running", "builder-stopped": "stopped", "hang-build": "stopped", "hang-build-start": "stopped"}[fault]
+		if read("builder-runs") != "" {
+			state = "running"
+		}
+		if state != "" && kind == "containers" {
 			rows = append(rows, map[string]any{"id": "buildkit", "configuration": map[string]any{"labels": map[string]string{}}, "status": map[string]any{"state": state}})
 		}
 		files, _ := os.ReadDir(kind)
@@ -516,6 +526,29 @@ func TestBuilder(t *testing.T) {
 			_, cleanup, _ := strings.Cut(build, "\n")
 			if (err != nil) != (fault == "build") || !built || cleanup != want {
 				t.Fatalf("%v, cleanup %q\n%s", err, cleanup, f.get("calls"))
+			}
+		})
+	}
+}
+
+// Until the builder runs, "builder stop" reports success and leaves the VM that is starting. Only "builder delete" removes it.
+func TestInterruptedBuild(t *testing.T) {
+	for fault, want := range map[string]string{"hang-build": "builder stop\n", "hang-build-start": "builder stop\nbuilder delete\n"} {
+		t.Run(fault, func(t *testing.T) {
+			f := setup(t, fault)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			ended := make(chan error, 1)
+			go func() { ended <- session{out: newScreen(io.Discard)}.build(ctx) }()
+			f.wait(t, "waiting")
+			cancel()
+			if err := <-ended; !errors.Is(err, context.Canceled) {
+				t.Fatal(err)
+			}
+			_, build, _ := strings.Cut(f.get("calls"), "\nbuild ")
+			_, cleanup, _ := strings.Cut(build, "\n")
+			if cleanup = strings.ReplaceAll(cleanup, "list --all --format json\n", ""); cleanup != want {
+				t.Fatalf("cleanup %q", cleanup)
 			}
 		})
 	}

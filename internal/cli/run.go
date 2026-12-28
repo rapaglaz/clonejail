@@ -212,8 +212,16 @@ func (s session) build(ctx context.Context, options ...string) error {
 	} else if builder.Status.State == "stopped" {
 		cleanup = []string{"stop"}
 	}
+	var left error
+	if len(cleanup) == 1 && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+		// A builder that is still starting is "stopped" in the list too. Then "builder stop" reports success and leaves its VM, so
+		// only a running one can be kept.
+		now, unknown := s.resources(context.Background(), false)
+		if left = unknown; unknown == nil && now["buildkit"].Status.State != "running" {
+			cleanup = []string{"stop", "delete"}
+		}
+	}
 	if len(cleanup) > 0 {
-		var left error
 		for _, action := range cleanup {
 			left = errors.Join(left, s.container(context.Background(), short, terminal{s.out}, "builder", action))
 		}
