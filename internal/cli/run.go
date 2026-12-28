@@ -53,7 +53,8 @@ type stops struct{ first, second context.Context }
 func watchSignals() (stops, func()) {
 	signals := make(chan os.Signal, 4)
 	// SIGPIPE means a closed stdout or stderr. On macOS, Go drops the one of a socket, so a closed browser tab is no signal.
-	signal.Notify(signals, os.Interrupt, syscall.SIGHUP, syscall.SIGTERM, syscall.SIGPIPE)
+	// SIGQUIT is Ctrl+\ in a terminal. By default Go would end the program at once and leave the VM.
+	signal.Notify(signals, os.Interrupt, syscall.SIGHUP, syscall.SIGTERM, syscall.SIGQUIT, syscall.SIGPIPE)
 	first, stopFirst := context.WithCancelCause(context.Background())
 	second, stopSecond := context.WithCancel(context.Background())
 	go func() {
