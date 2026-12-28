@@ -299,6 +299,15 @@ func fake(dir string, args []string) int {
 			fmt.Println("??   no name resolution")
 			return 2
 		}
+	case call == "logs "+last:
+		if read(fakePath(last)) == "" {
+			write("unexpected", "log of a deleted VM")
+		}
+		if read("vm-log") == "" {
+			fmt.Fprintln(os.Stderr, "no log")
+			return 1
+		}
+		fmt.Print(read("vm-log"))
 	case strings.HasPrefix(call, "stop -t 2 "):
 	case args[0] == "delete" || strings.HasPrefix(call, "volume delete "):
 		path := fakePath(last)
