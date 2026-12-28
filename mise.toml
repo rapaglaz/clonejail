@@ -38,10 +38,10 @@ run = [
 ]
 
 [tasks.test]
-description = "Tests with fake commands, starts no VM"
+description = "Tests with fake commands, starts no VM. The name of a group runs only this group"
 run = "bash scripts/test.sh"
 
-# CI runs these three tasks as separate steps, so a new one belongs in ci.yml too
+# CI runs these three tasks in separate jobs, so a new one belongs in ci.yml too
 [tasks.check]
 description = "Build, lint and tests, starts no VM"
 depends = ["build"]

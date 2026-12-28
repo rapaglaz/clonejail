@@ -1,0 +1,32 @@
+name: Set up the tools
+description: Install the tools of mise.toml and restore the compiled Go packages
+inputs:
+  cache:
+    description: Name of the cache. Jobs which compile different things need different names
+    required: true
+runs:
+  using: composite
+  steps:
+    # Without fish the test of its completion is skipped
+    - name: Install mise and fish
+      shell: bash
+      env:
+        HOMEBREW_NO_AUTO_UPDATE: 1
+        HOMEBREW_NO_INSTALL_CLEANUP: 1
+      run: brew install --quiet mise fish
+    - name: Install the tools of mise.toml
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+      run: mise install
+    # GitHub never overwrites a cache, so the key needs the exact version: mise.toml does not have the patch number
+    - name: Read the version of Go
+      id: go
+      shell: bash
+      run: echo "version=$(mise exec -- go env GOVERSION)" >> "$GITHUB_OUTPUT"
+    # Mostly the standard library. The release does not use this cache, so that it builds from zero.
+    - name: Cache the compiled Go packages
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: ~/Library/Caches/go-build
+        key: go-build-${{ inputs.cache }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}

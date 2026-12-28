@@ -14,42 +14,78 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# The parts of "mise run check" as separate jobs, so that "Re-run failed jobs" repeats only the part that failed.
+# No job builds the image, because the owner must accept the VS Code Server license first.
 jobs:
+  # The script is the only place with the list, so that CI cannot miss a group
+  groups:
+    name: Find the test groups
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      names: ${{ steps.list.outputs.names }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - id: list
+        run: |
+          names="$(bash scripts/test.sh --list)"
+          echo "names=$names" >> "$GITHUB_OUTPUT"
+
   # On macOS, because the program runs only there
-  check:
-    # The rules of main require a check with this name
-    name: Build and test
+  lint:
+    name: Build and lint
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      # Without fish the test of its completion is skipped
-      - name: Install mise and fish
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: 1
-          HOMEBREW_NO_INSTALL_CLEANUP: 1
-        run: brew install --quiet mise fish
-      - name: Install the tools of mise.toml
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: mise install
-      # GitHub never overwrites a cache, so the key needs the exact version: mise.toml does not have the patch number
-      - name: Read the version of Go
-        id: go
-        run: echo "version=$(mise exec -- go env GOVERSION)" >> "$GITHUB_OUTPUT"
-      # Mostly the standard library, also with -race. The release does not use this cache, so that it builds from zero.
-      - name: Cache the compiled Go packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      - uses: ./.github/actions/setup
         with:
-          path: ~/Library/Caches/go-build
-          key: go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}
-      # The parts of "mise run check" as steps, so that GitHub shows which one failed and how long it needed.
-      # No step builds the image, because the owner must accept the VS Code Server license first.
+          cache: lint
       - name: Build
         run: mise run build
       - name: Lint
         run: mise run lint
+
+  test:
+    name: Test (${{ matrix.group }})
+    needs: groups
+    runs-on: macos-latest
+    timeout-minutes: 15
+    strategy:
+      # A failure must not hide the result of the other groups
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.groups.outputs.names) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          cache: test
       - name: Test
-        run: mise run test
+        env:
+          GROUP: ${{ matrix.group }}
+        run: mise run test "$GROUP"
+
+  check:
+    # The rules of main require a check with this name
+    name: Build and test
+    needs: [groups, lint, test]
+    # Without always() a failure would skip this job, and GitHub accepts a skipped job as passed
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require the success of all jobs
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            [[ "$result" == success ]] || exit 1
+          done
