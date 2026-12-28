@@ -24,6 +24,11 @@ const scripts = "/opt/clonejail/"
 // The first start can download about 700 MB, mostly for the kernel.
 const startLimit = 20 * time.Minute
 
+// The end of the editor is the end of the session, so this is longer than any session.
+const editorLimit = 365 * 24 * time.Hour
+
+var errEditorStopped = errors.New("the editor stopped on its own")
+
 // Tests shorten them.
 var (
 	probeLimit    = time.Minute
@@ -336,29 +341,36 @@ func (s session) runVM(ctx context.Context) error {
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		return err
 	}
-	if err := s.launch(ctx, "vm", 2*time.Minute, io.Discard, "-d", "--init", "--network", "none", "-c", "4", "-e", "CLONEJAIL_TOKEN",
+	// Only /work, /tmp, the home directory and /dev/shm are writable for node, and each has a limit. The root disk has none.
+	// It cannot be read-only, because Apple container reaches the sockets only there. So they belong to another user.
+	// loglevel: messages of the kernel would go to a file on the Mac that has no limit.
+	if err := s.launch(ctx, "vm", 2*time.Minute, io.Discard, "-d", "--init", "--network", "none", "-c", "4", "--user", "bridge",
+		"--tmpfs", "/tmp:size=1g", "--tmpfs", "/home/node:size=1g", "--kernel-arg", "loglevel=0",
 		"--publish-socket", dir+"/web.sock:/run/clonejail/web.sock", "--publish-socket", dir+"/app.sock:/run/clonejail/app.sock",
-		imageTag(), scripts+"start.sh", "repo", s.port); err != nil {
+		imageTag(), "node", scripts+"bridge.js", "/run/clonejail/web.sock", "/tmp/editor.sock", "/run/clonejail/app.sock", "127.0.0.1:"+s.port); err != nil {
 		return err
 	}
 	if err := s.require(ctx, "vm"); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	followed := make(chan struct{})
-	// The log must be silent before a question appears.
-	defer func() { cancel(); <-followed }()
-	go func() {
-		defer close(followed)
-		_ = s.container(ctx, 24*time.Hour, &vmLog{out: s.out, token: s.token}, "logs", "--follow", s.name("vm"))
-		if ctx.Err() == nil {
-			s.out.warn("The log of the VM ended, the session continues.")
-		}
-	}()
 	var probe strings.Builder
-	if err := s.container(ctx, probeLimit, &vmLog{out: s.out, copy: &probe}, "exec", s.name("vm"), "node", scripts+"probe.js"); err != nil || !strings.Contains(probe.String(), "ok   no network interface") {
+	if err := s.container(ctx, probeLimit, &vmLog{out: s.out, copy: &probe}, "exec", "--user", "node", s.name("vm"), "node", scripts+"probe.js"); err != nil || !strings.Contains(probe.String(), "ok   no network interface") {
 		return errors.Join(errors.New("isolation check failed"), err)
 	}
 	s.out.done("Isolation checked")
-	return s.serve(ctx)
+	ctx, stop := context.WithCancelCause(ctx)
+	ended := make(chan struct{})
+	// The log must be silent before a question appears.
+	defer func() { stop(nil); <-ended }()
+	go func() {
+		defer close(ended)
+		// Apple container saves only the output of the main process on the Mac. This one comes directly to the terminal.
+		_ = s.container(ctx, editorLimit, &vmLog{out: s.out, token: s.token}, "exec", "--user", "node", "-e", "CLONEJAIL_TOKEN", s.name("vm"), scripts+"start.sh", "repo")
+		stop(errEditorStopped)
+	}()
+	err := s.serve(ctx)
+	if errors.Is(context.Cause(ctx), errEditorStopped) {
+		return errEditorStopped
+	}
+	return err
 }
