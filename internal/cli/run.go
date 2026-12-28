@@ -242,6 +242,12 @@ func (s session) launch(ctx context.Context, role string, limit time.Duration, o
 	return s.container(ctx, limit, out, slices.Concat(common, s.labels(role), args)...)
 }
 
+// downloadOptions: only /work, /tmp, the home directory and /dev/shm are writable, and each has a limit. The root disk has none.
+// guard.sh needs the capabilities for the firewall and to become other users.
+// loglevel: messages of the kernel would go to a file on the Mac that has no limit.
+var downloadOptions = []string{"--read-only", "--tmpfs", "/tmp:size=1g", "--tmpfs", "/home/node:size=1g", "--kernel-arg", "loglevel=0",
+	"--user", "root", "--cap-add", "CHOWN", "--cap-add", "NET_ADMIN", "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "SETPCAP"}
+
 func (s session) download(ctx context.Context) error {
 	if err := s.container(ctx, short, io.Discard, slices.Concat([]string{"volume", "create", "-s", "20G"}, s.labels("work"), []string{s.name("work")})...); err != nil {
 		return err
@@ -255,8 +261,7 @@ func (s session) download(ctx context.Context) error {
 		fetch = append(fetch, number)
 	}
 	started := time.Now()
-	err := s.launch(ctx, "fetch", downloadLimit, &vmLog{out: s.out}, append([]string{"--user", "root", "--cap-add", "CHOWN", "--cap-add", "NET_ADMIN", "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "SETPCAP",
-		"--entrypoint", scripts + "guard.sh", imageTag()}, fetch...)...)
+	err := s.launch(ctx, "fetch", downloadLimit, &vmLog{out: s.out}, slices.Concat(downloadOptions, []string{"--entrypoint", scripts + "guard.sh", imageTag()}, fetch)...)
 	// The error alone is not enough, because the list of volumes before the download has a limit of its own.
 	if errors.Is(err, context.DeadlineExceeded) && time.Since(started) >= downloadLimit && !s.noInstall {
 		return fmt.Errorf("%w\nIf the installation of the dependencies takes too long, skip it with: --no-install", err)
@@ -346,7 +351,7 @@ func (s session) runVM(ctx context.Context) error {
 	if err := s.launch(ctx, "vm", 2*time.Minute, io.Discard, "-d", "--init", "--network", "none", "-c", "4", "--user", "bridge", "--workdir", "/",
 		"--tmpfs", "/tmp:size=1g", "--tmpfs", "/home/node:size=1g", "--kernel-arg", "loglevel=0",
 		"--publish-socket", dir+"/web.sock:/run/clonejail/web.sock", "--publish-socket", dir+"/app.sock:/run/clonejail/app.sock",
-		imageTag(), "node", scripts+"bridge.js", "/run/clonejail/web.sock", "/tmp/editor.sock", "/run/clonejail/app.sock", "127.0.0.1:"+s.port); err != nil {
+		imageTag(), "node", scripts+"bridge.js", "/run/clonejail/web.sock", "/home/node/.run/editor.sock", "/run/clonejail/app.sock", "127.0.0.1:"+s.port); err != nil {
 		return err
 	}
 	if err := s.require(ctx, "vm"); err != nil {

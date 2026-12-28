@@ -134,10 +134,7 @@ const unresolvable = (name) =>
 
 (async () => {
   const external = Object.entries(os.networkInterfaces()).filter(([, list]) => list.some((entry) => !entry.internal));
-  // CLONEJAIL_TOKEN is the token of the VS Code server of this VM, not a secret of the host
-  const secrets = Object.keys(process.env).filter(
-    (key) => key !== 'CLONEJAIL_TOKEN' && /TOKEN|SECRET|PASSW|CREDENTIAL|API_?KEY|SSH_AUTH_SOCK|GPG_AGENT/i.test(key),
-  );
+  const secrets = Object.keys(process.env).filter((key) => /TOKEN|SECRET|PASSW|CREDENTIAL|API_?KEY|SSH_AUTH_SOCK|GPG_AGENT/i.test(key));
   // Only the names of the variables count, and not even these are printed
   const proxies = Object.keys(process.env).filter((key) => /_proxy$/i.test(key));
   const checks = [

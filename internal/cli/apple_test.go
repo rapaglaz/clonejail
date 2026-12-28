@@ -84,8 +84,9 @@ node /opt/clonejail/probe.js > /tmp/online || status=$?
 test "$status" = 1
 grep -qx 'FAIL no network interface' /tmp/online
 grep -qx 'FAIL no route to the internet' /tmp/online
-grep -qx 'FAIL no writable root disk' /tmp/online
-grep -qx 'FAIL no access to the log on the Mac' /tmp/online
+grep -qx 'ok   no writable root disk' /tmp/online
+grep -qx 'ok   no access to the log on the Mac' /tmp/online
+echo 'root disk and log on the Mac closed'
 mkdir /tmp/tools
 cat >/tmp/tools/git <<'GIT'
 #!/bin/sh
@@ -124,6 +125,10 @@ for manager in npm pnpm bun bun-locked bun-legacy; do
     /opt/clonejail/fetch.sh https://example.com/o/fixture
     test ! -e repo/marker
     test ! -e repo/hook
+    # The caches need the volume while the package manager runs, but not afterwards
+    test ! -e /work/.cache
+    # pnpm keeps a small file with its state in the home directory, which is no cache
+    test -z "$(find ~ -type f -not -path "$HOME/.local/state/*")"
     case "$manager" in
         npm) test -f repo/package-lock.json ;;
         pnpm) test -f repo/pnpm-lock.yaml ;;
@@ -208,10 +213,9 @@ func TestAppleDownload(t *testing.T) {
 	// The same VM must first reach the same server without guard.sh.
 	const before = `test "$(curl -fsS --retry 8 --retry-connrefused --retry-delay 1 --max-time 2 "$1")" = control
 exec /opt/clonejail/guard.sh sh -ec "$2" sh "$1"`
-	out := run("fetch", "--user", "root", "--cap-add", "CHOWN", "--cap-add", "NET_ADMIN", "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "SETPCAP",
-		imageTag(), "sh", "-ec", before, "sh", "http://192.168.64.1:"+port+"/", download)
+	out := run("fetch", append(slices.Clone(downloadOptions), imageTag(), "sh", "-ec", before, "sh", "http://192.168.64.1:"+port+"/", download)...)
 	for _, want := range []string{
-		"registry accessible, Mac blocked", "documentation ranges blocked",
+		"registry accessible, Mac blocked", "documentation ranges blocked", "root disk and log on the Mac closed",
 		"npm skipped postinstall", "pnpm skipped postinstall", "pnpm skipped the hook file",
 		"bun skipped postinstall", "bun-locked skipped postinstall", "bun-legacy skipped postinstall",
 		"bun created a flat node_modules", "installation skipped on request",
@@ -226,7 +230,14 @@ exec /opt/clonejail/guard.sh sh -ec "$2" sh "$1"`
 		t.Fatal(err)
 	}
 	// Positive control for the marker files, only in the VM without a network.
-	const control = `for manager in npm pnpm bun; do
+	const control = `# This VM has neither the read-only root disk nor another user for the main process, so the probe must refuse it.
+status=0
+CLONEJAIL_TOKEN=x node /opt/clonejail/probe.js >/tmp/probe || status=$?
+test "$status" = 1
+grep -qx 'FAIL no writable root disk' /tmp/probe
+grep -qx 'FAIL no access to the log on the Mac' /tmp/probe
+grep -qx 'FAIL no credentials in the environment' /tmp/probe
+for manager in npm pnpm bun; do
     cd "/work/$manager"
     test ! -e marker
     "$manager" run postinstall
@@ -266,6 +277,51 @@ test "$(node -p "require('./$module')")" = 42
 echo verified`
 	if out := run("vm", "--network", "none", imageTag(), "sh", "-ec", control); !strings.Contains(out, "verified") {
 		t.Fatal(out)
+	}
+}
+
+// Each case would delete the downloaded code or hide that something is missing.
+func TestAppleDownloadEnd(t *testing.T) {
+	// The fetch script runs with a fake Git and a fake npm.
+	const tools = `mkdir /tmp/tools
+printf '%s\n' '#!/bin/sh' 'mkdir repo' 'echo "{}" >repo/package.json' 'echo "{}" >repo/package-lock.json' >/tmp/tools/git
+printf '%s\n' '#!/bin/sh' 'mkdir -p "$npm_config_cache/closed"' 'touch "$npm_config_cache/closed/file"' 'chmod 555 "$npm_config_cache/closed"' >/tmp/tools/npm
+chmod +x /tmp/tools/*
+export PATH="/tmp/tools:$PATH"
+`
+	for _, test := range []struct {
+		name, script, want string
+		status, size       int
+	}{
+		{name: "closed directory in the cache", script: tools + "/opt/clonejail/fetch.sh https://example.com/o/x && test -f repo/package.json && test ! -e /work/.cache && echo complete", want: "complete"},
+		{name: "cache not deleted", script: tools + "printf '%s\n' '#!/bin/sh' 'exit 1' >/tmp/tools/rm; chmod +x /tmp/tools/rm\n/opt/clonejail/fetch.sh https://example.com/o/x", want: "CLONEJAIL_SKIPPED the cache"},
+		{name: "too much output", script: `head -c 30000000 /dev/zero | tr '\0' x; echo; echo 'the last message'; exit 7`, want: "the last message", status: 7, size: 10 << 20},
+		{name: "process left in the background", script: "(setsid sleep 60 &); sleep 60 & echo started; exit 7", want: "started", status: 7},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s := appleSession(t)
+			s.must(t, append(append([]string{"volume", "create", "-s", "1G"}, s.labels("work")...), s.name("work"))...)
+			started := time.Now()
+			err := s.launch(t.Context(), "fetch", 2*time.Minute, io.Discard, append(slices.Clone(downloadOptions), "--entrypoint", scripts+"guard.sh", imageTag(), "sh", "-c", test.script)...)
+			took := time.Since(started)
+			status := 0
+			if ended := (*exec.ExitError)(nil); errors.As(err, &ended) {
+				status = ended.ExitCode()
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			// This is the file on the Mac.
+			saved := s.must(t, "logs", s.name("fetch"))
+			if end := saved[max(0, len(saved)-300):]; status != test.status || !strings.Contains(end, test.want) {
+				t.Errorf("status %d, want %d and %q at the end of\n%s", status, test.status, test.want, end)
+			}
+			if len(saved) < test.size || len(saved) > test.size+5000 {
+				t.Errorf("%d bytes on the Mac", len(saved))
+			}
+			if took > 30*time.Second {
+				t.Errorf("waited %s for the process in the background", took)
+			}
+		})
 	}
 }
 
@@ -455,6 +511,14 @@ func TestAppleSession(t *testing.T) {
 	s.must(t, "exec", "--user", "node", vm, "test", "-d", "/work/repo/.git")
 	offline()
 	s.checkDisk(t, c)
+	// A usual command that must not cut off the editor.
+	s.must(t, "exec", "--user", "node", vm, "sh", "-c", "find /tmp -mindepth 1 -delete; test -z \"$(ls -A /tmp)\"")
+	s.checkEditor(t, c.String())
+	// The reason why the editor does not start must be in the log.
+	const broken = `mkdir -p /tmp/home/.bashrc
+if HOME=/tmp/home CLONEJAIL_TOKEN=x /opt/clonejail/start.sh repo; then exit 1; fi
+grep -q '^cp: .*\.bashrc' /tmp/home/.clonejail.log`
+	s.must(t, "exec", "--user", "node", vm, "sh", "-ec", broken)
 	// A stopped terminal must not stop the editor. The text is more than all pipes on the way can hold.
 	c.press(t, "\x13")
 	s.must(t, "exec", "--user", "node", vm, "sh", "-ec", "yes 'a line for a stopped terminal' | head -n 100000 >>"+editorLog+"; echo last line >>"+editorLog)
@@ -488,8 +552,8 @@ func TestAppleSession(t *testing.T) {
 	}
 	status(active)
 	// No sync here: the orderly stop has to save the last write.
-	// The volume keeps the mode of /work. The user of the main process cannot enter it then, but the session must open again.
-	s.must(t, "exec", "--user", "node", vm, "sh", "-ec", "chmod 700 /work; touch /home/node/temporary; echo mine >/work/repo/change")
+	// The volume keeps the modes. Then nobody can enter the directories, but the session must open again.
+	s.must(t, "exec", "--user", "node", vm, "sh", "-ec", "touch /home/node/temporary; echo mine >/work/repo/change; chmod 000 /work/repo; chmod 000 /work")
 	c.press(t, "\x03")
 	finish(c, "\n")
 	if err := s.require(t.Context(), "vm"); !errors.Is(err, missing) {

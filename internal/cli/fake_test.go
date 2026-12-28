@@ -161,7 +161,7 @@ func fake(dir string, args []string) int {
 			fmt.Println("buildkit")
 		}
 	case args[0] == "build":
-		for _, file := range []string{"Dockerfile", "guard.sh", "fetch.sh", "start.sh", "bridge.js", "probe.js"} {
+		for _, file := range []string{"Dockerfile", "guard.sh", "fetch.sh", "limit.sh", "start.sh", "bridge.js", "probe.js"} {
 			if read(filepath.Join(last, file)) == "" {
 				return 3
 			}
@@ -666,9 +666,26 @@ func TestSession(t *testing.T) {
 			socket, token := f.editor(t)
 			link := f.wait(t, "opened")
 			calls := f.get("calls")
-			for _, part := range []string{"--entrypoint /opt/clonejail/guard.sh", "--network none", "--cap-drop ALL", "--user bridge", "--workdir / ", "--tmpfs /tmp:size=1g --tmpfs /home/node:size=1g", "--kernel-arg loglevel=0", "/run/clonejail/app.sock 127.0.0.1:" + port, "--incognito --new-window", "exec --user node clonejail-" + f.get("owner") + "-vm node /opt/clonejail/probe.js", "exec -d --user node -e CLONEJAIL_TOKEN clonejail-" + f.get("owner") + "-vm /opt/clonejail/start.sh repo\n"} {
+			for _, part := range []string{"/run/clonejail/app.sock 127.0.0.1:" + port, "--incognito --new-window", "exec --user node clonejail-" + f.get("owner") + "-vm node /opt/clonejail/probe.js", "exec -d --user node -e CLONEJAIL_TOKEN clonejail-" + f.get("owner") + "-vm /opt/clonejail/start.sh repo\n"} {
 				if !strings.Contains(calls, part) {
 					t.Fatal(part, calls)
+				}
+			}
+			// Both VMs share options, so each needs a check of its own command.
+			for role, parts := range map[string][]string{
+				"fetch": {"--cap-drop ALL", "--read-only", "--tmpfs /tmp:size=1g", "--tmpfs /home/node:size=1g", "--kernel-arg loglevel=0", "--entrypoint /opt/clonejail/guard.sh"},
+				"vm": {"--cap-drop ALL", "--network none", "--user bridge", "--workdir / ", "--tmpfs /tmp:size=1g", "--tmpfs /home/node:size=1g", "--kernel-arg loglevel=0",
+					"web.sock /home/node/.run/editor.sock "},
+			} {
+				_, command, found := strings.Cut(calls, "run --progress none --name clonejail-"+f.get("owner")+"-"+role+" ")
+				command, _, _ = strings.Cut(command, "\n")
+				if !found {
+					t.Fatal("no VM", role, calls)
+				}
+				for _, part := range parts {
+					if !strings.Contains(command, part) {
+						t.Errorf("%s without %q: %s", role, part, command)
+					}
 				}
 			}
 			if strings.Contains(calls, token) || strings.Contains(calls, "--ssh") || strings.Contains(link, "?tkn=") {

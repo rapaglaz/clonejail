@@ -42,6 +42,7 @@
   "debug.console.fontSize": 12.5,
   "terminal.integrated.copyOnSelection": true,
   "terminal.integrated.cursorBlinking": true,
+  "terminal.integrated.env.linux": { "TMPDIR": null },
   "terminal.integrated.fontFamily": "'JetBrains Nerd Font', 'MonoLisa', 'Symbols Nerd Font Mono'",
   "terminal.integrated.fontSize": 12.5,
   "terminal.integrated.initialHint": false,

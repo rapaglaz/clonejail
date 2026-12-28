@@ -10,6 +10,9 @@ the local image, the tools in it and other processes of your account.
 - The download VM uses nftables to block private network ranges and the ranges for documentation.
   It allows DNS to its configured resolver and public IPv4 traffic. It drops privileges before Git and the package manager run.
   Installation scripts, pnpm hooks and the Bun scanner configured by the repository are disabled.
+- In the download VM the root disk is read-only. Only `/work` (20 GB), `/tmp` and the home directory (1 GB each, in the memory
+  of the VM) and `/dev/shm` (64 MB) are writable. The output reaches the Mac through a process of another user, which passes on only
+  the first 10 MB and the last 4 KB. A shell that waits for the status stays root, but it runs nothing from the repository.
 - The second VM runs with `--network none` and `--cap-drop ALL`. The editor and all commands in it run as `node`, and only the
   main process, which forwards the connections, as the user `bridge`. Only the session volume is mounted.
   No Mac directory, SSH agent or host credentials are passed into the VM.
@@ -45,10 +48,12 @@ the local image, the tools in it and other processes of your account.
   after `clonejail clean`. A saved session is `interrupted` again, so repeat `clonejail clean`. After an unfinished download
   the state file is already deleted. The late VM is `unknown`, `clean` skips it and it has network access. `clonejail doctor`
   prints the command that deletes it.
-- In the download VM only `/work` has a size limit of 20 GB. Its root disk can grow up to about 500 GB in Apple container 1.8.0,
-  and its output is saved on the Mac without a limit. A hostile server or package can fill the disk of the Mac in this way
-  until the download ends. clonejail stops it after 20 minutes, but not when clonejail itself was killed or crashed. Then the VM
-  runs until `clonejail clean`. The removal of the VM deletes both.
+- clonejail stops a download after 20 minutes, but not when clonejail itself was killed or crashed. Then the VM runs with its
+  network until `clonejail clean`.
+- Each session can use up to 20 GB on the Mac. The caches of npm and Bun are on the same volume during the download. They are
+  deleted at the end, but the file of the volume on the Mac does not become smaller.
+- Code in the editor VM can delete the socket of the editor. New connections then fail, and the VM does not end with
+  the editor. Ctrl+C still ends the session.
 - In the editor VM the permissions of the files protect the root disk. A read-only disk is not possible, because Apple container
   reaches the published sockets only there. Code that becomes root in this VM can fill the disk of the Mac.
 - More than 1 GB in `/tmp` or in the home directory of the editor VM is an error. Both use the 4 GB memory of the VM.
