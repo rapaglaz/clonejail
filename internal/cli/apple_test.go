@@ -479,7 +479,8 @@ func TestAppleSession(t *testing.T) {
 	}
 	status(active)
 	// No sync here: the orderly stop has to save the last write.
-	s.must(t, "exec", "--user", "node", vm, "sh", "-c", "touch /home/node/temporary; echo mine >/work/repo/change")
+	// The volume keeps the mode of /work. The user of the main process cannot enter it then, but the session must open again.
+	s.must(t, "exec", "--user", "node", vm, "sh", "-ec", "chmod 700 /work; touch /home/node/temporary; echo mine >/work/repo/change")
 	c.press(t, "\x03")
 	finish(c, "\n")
 	if err := s.require(t.Context(), "vm"); !errors.Is(err, missing) {

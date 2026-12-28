@@ -313,6 +313,9 @@ func fake(dir string, args []string) int {
 			return 2
 		}
 	case strings.HasPrefix(call, "stop -t 2 "):
+		if strings.HasPrefix(fault, "flood") || fault == "long-probe" {
+			fmt.Fprintln(os.Stderr, "a warning of stop")
+		}
 	case args[0] == "delete" || strings.HasPrefix(call, "volume delete "):
 		path := fakePath(last)
 		role := last[strings.LastIndex(last, "-")+1:]
@@ -689,7 +692,7 @@ func TestSession(t *testing.T) {
 			socket, token := f.editor(t)
 			link := f.wait(t, "opened")
 			calls := f.get("calls")
-			for _, part := range []string{"--entrypoint /opt/clonejail/guard.sh", "--network none", "--cap-drop ALL", "--user bridge", "--tmpfs /tmp:size=1g --tmpfs /home/node:size=1g", "--kernel-arg loglevel=0", "/run/clonejail/app.sock 127.0.0.1:" + port, "--incognito --new-window", "exec --user node clonejail-" + f.get("owner") + "-vm node /opt/clonejail/probe.js", "exec --user node -e CLONEJAIL_TOKEN clonejail-" + f.get("owner") + "-vm /opt/clonejail/start.sh repo\n"} {
+			for _, part := range []string{"--entrypoint /opt/clonejail/guard.sh", "--network none", "--cap-drop ALL", "--user bridge", "--workdir / ", "--tmpfs /tmp:size=1g --tmpfs /home/node:size=1g", "--kernel-arg loglevel=0", "/run/clonejail/app.sock 127.0.0.1:" + port, "--incognito --new-window", "exec --user node clonejail-" + f.get("owner") + "-vm node /opt/clonejail/probe.js", "exec --user node -e CLONEJAIL_TOKEN clonejail-" + f.get("owner") + "-vm /opt/clonejail/start.sh repo\n"} {
 				if !strings.Contains(calls, part) {
 					t.Fatal(part, calls)
 				}

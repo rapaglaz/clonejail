@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -140,6 +141,11 @@ func (s session) remove(ctx context.Context, role string) error {
 
 // removeVMs keeps the volume. It has its own deadline because the context of the session is already cancelled.
 func (s session) removeVMs() error {
+	// A stopped terminal must not keep the VM, so the messages of the commands wait until the removal is over.
+	var messages bytes.Buffer
+	out := s.out
+	s.out = newScreen(&messages)
+	defer func() { messages.WriteTo(out) }()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	if err := errors.Join(s.remove(ctx, "vm"), s.remove(ctx, "fetch")); err != nil {

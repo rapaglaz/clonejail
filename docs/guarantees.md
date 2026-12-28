@@ -69,7 +69,8 @@ of the installed Apple container and the local image. CI runs only the first gro
 | `update` without consent or with a failed build | The current image stays | `TestUpdate` |
 | `doctor` without the command, service or image | A hint, status 1 and no command that changes something | `TestDoctor` |
 | VM output with control characters, an imitated question, the complete token in a line or an endless line | Filter, prefix, token replaced, limit, no wrapping in the terminal | `TestVMLog`, `TestScreen`, `TestLogOfSession` |
-| The terminal is stopped, for example with Ctrl+S | The editor continues. Up to 1000 lines of its log wait, the others are skipped and counted. The end of the session waits one second at most, then the rest of the log is counted as skipped | `TestStoppedTerminal`, `TestSkippedAfterCommand`, `TestEndWithStoppedTerminal`, `TestBacklog` |
+| The terminal is stopped, for example with Ctrl+S | The editor continues. Up to 1000 lines of its log wait, the others are skipped and counted. The end of the session waits one second at most, then the rest of the log is counted as skipped. The removal of the VM does not wait, and its messages come afterwards | `TestStoppedTerminal`, `TestSkippedAfterCommand`, `TestEndWithStoppedTerminal`, `TestBacklog` |
+| Code in the editor VM closes `/work` for other users | `open` works again, because the main process does not start in `/work` | `TestSession`, `TestAppleSession` |
 | The editor or the VM ends on its own | The session ends and names the right reason, the code is kept | `TestEditorStops` |
 | The command that shows the log of the editor fails, but the editor still answers, or it is not clear | A warning, the session continues. The editor is then asked every 3 seconds, and only several requests without an answer in a row are its end and the end of the session | `TestEditorStops` |
 | The probe has not passed | The editor server does not start | `TestSession`, `TestFailures` |
@@ -102,6 +103,7 @@ the branch `pr-1` must be at the known commit and must differ from the default b
 `TestAppleSession` clones `octocat/Hello-World` over HTTPS. Only the browser launcher is replaced. Each step is a separate
 process in a terminal. The test checks the probe, the editor response, the application port and a connection attempt
 from the VM. It writes one file to `/work` and one to the home directory, then answers the question after Ctrl+C with Enter.
+Before that it closes `/work` for other users, and `open` must still work.
 As `node`, it looks for writable files and directories: only `/work`, `/tmp`, the home directory, `/dev/shm` and `/dev/mqueue`
 are allowed, and the first four must have their own size limit. Small writes to other places of the root disk must fail, and so must
 mounting it again. A text that is written to all open outputs in the VM must reach the terminal, but not the log that

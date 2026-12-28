@@ -1272,6 +1272,9 @@ func (f fixture) endStopped(t *testing.T, c *console) {
 	}
 	c.press(t, "\x11")
 	c.end(t)
+	if !strings.Contains(c.String(), "a warning of stop") {
+		t.Error("the message of the removal is lost")
+	}
 	f.left(t, "work")
 }
 

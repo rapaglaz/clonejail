@@ -353,7 +353,8 @@ func (s session) runVM(ctx context.Context, queue *backlog) error {
 	// Only /work, /tmp, the home directory and /dev/shm are writable for node, and each has a limit. The root disk has none.
 	// It cannot be read-only, because Apple container reaches the sockets only there. So they belong to another user.
 	// loglevel: messages of the kernel would go to a file on the Mac that has no limit.
-	if err := s.launch(ctx, "vm", 2*time.Minute, io.Discard, "-d", "--init", "--network", "none", "-c", "4", "--user", "bridge",
+	// workdir: code in the VM can close /work for bridge, and the VM would not start again.
+	if err := s.launch(ctx, "vm", 2*time.Minute, io.Discard, "-d", "--init", "--network", "none", "-c", "4", "--user", "bridge", "--workdir", "/",
 		"--tmpfs", "/tmp:size=1g", "--tmpfs", "/home/node:size=1g", "--kernel-arg", "loglevel=0",
 		"--publish-socket", dir+"/web.sock:/run/clonejail/web.sock", "--publish-socket", dir+"/app.sock:/run/clonejail/app.sock",
 		imageTag(), "node", scripts+"bridge.js", "/run/clonejail/web.sock", "/tmp/editor.sock", "/run/clonejail/app.sock", "127.0.0.1:"+s.port); err != nil {
