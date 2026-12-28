@@ -253,18 +253,20 @@ func (s session) update(ctx context.Context) error {
 	return nil
 }
 
+// launch mounts /work, like the other writable places, without setuid programs and device files. The volume keeps
+// its files, so a setuid program would still be there in the next VM.
 func (s session) launch(ctx context.Context, role string, limit time.Duration, out io.Writer, args ...string) error {
 	if err := s.require(ctx, "work"); err != nil {
 		return err
 	}
-	common := []string{"run", "--progress", "none", "--name", s.name(role), "--cap-drop", "ALL", "-m", "4g", "-v", s.name("work") + ":/work"}
+	common := []string{"run", "--progress", "none", "--name", s.name(role), "--cap-drop", "ALL", "-m", "4g", "-v", s.name("work") + ":/work:nosuid,nodev"}
 	return s.container(ctx, limit, out, slices.Concat(common, s.labels(role), args)...)
 }
 
 // downloadOptions: only /work, /tmp, the home directory and /dev/shm are writable, and each has a limit. The root disk has none.
 // guard.sh needs the capabilities for the firewall and to become other users.
 // loglevel: messages of the kernel would go to a file on the Mac that has no limit.
-var downloadOptions = []string{"--read-only", "--tmpfs", "/tmp:size=1g", "--tmpfs", "/home/node:size=1g", "--kernel-arg", "loglevel=0",
+var downloadOptions = []string{"--read-only", "--tmpfs", "/tmp:size=1g,nosuid,nodev", "--tmpfs", "/home/node:size=1g,nosuid,nodev", "--kernel-arg", "loglevel=0",
 	"--user", "root", "--cap-add", "CHOWN", "--cap-add", "NET_ADMIN", "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "SETPCAP"}
 
 func (s session) download(ctx context.Context) error {
@@ -368,7 +370,7 @@ func (s session) runVM(ctx context.Context) error {
 	// loglevel: messages of the kernel would go to a file on the Mac that has no limit.
 	// workdir: code in the VM can close /work for bridge, and the VM would not start again.
 	if err := s.launch(ctx, "vm", 2*time.Minute, io.Discard, "-d", "--init", "--network", "none", "-c", "4", "--user", "bridge", "--workdir", "/",
-		"--tmpfs", "/tmp:size=1g", "--tmpfs", "/home/node:size=1g", "--kernel-arg", "loglevel=0",
+		"--tmpfs", "/tmp:size=1g,nosuid,nodev", "--tmpfs", "/home/node:size=1g,nosuid,nodev", "--kernel-arg", "loglevel=0",
 		"--publish-socket", dir+"/web.sock:/run/clonejail/web.sock", "--publish-socket", dir+"/app.sock:/run/clonejail/app.sock",
 		imageTag(), "node", scripts+"bridge.js", "/run/clonejail/web.sock", "/home/node/.run/editor.sock", "/run/clonejail/app.sock", "127.0.0.1:"+s.port); err != nil {
 		return err

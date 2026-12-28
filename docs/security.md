@@ -20,6 +20,7 @@ the local image, the tools in it and other processes of your account.
   and `/dev/shm` (64 MB). The root disk has no limit, so nothing on it is writable for `node`, and the image has no setuid programs.
   The main process does not belong to `node`, because its output ends in a file on the Mac that has no limit. The editor
   writes its log to a file in the home directory, and clonejail shows it.
+- Both VMs mount `/work`, `/tmp` and the home directory with `nosuid` and `nodev`.
 - A probe inside the VM runs once before the local ports open. A failed, missing or inconclusive result stops
   startup. The editor must reject a request without the token and accept one with it.
 - Two TCP listeners on `127.0.0.1` forward traffic to Unix sockets of the VM. A temporary third listener redirects
