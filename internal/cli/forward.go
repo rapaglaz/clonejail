@@ -15,8 +15,18 @@ import (
 	"time"
 )
 
+// forward ends only with its listener. After another error, for example without a free file descriptor, a port that stays
+// open but accepts nothing would hang until the end of the session.
 func forward(l net.Listener, path string) {
-	for c, err := l.Accept(); err == nil; c, err = l.Accept() {
+	for {
+		c, err := l.Accept()
+		if errors.Is(err, net.ErrClosed) {
+			return
+		}
+		if err != nil {
+			time.Sleep(100 * time.Millisecond)
+			continue
+		}
 		go func(c net.Conn) {
 			defer c.Close()
 			u, err := net.Dial("unix", path)
@@ -33,6 +43,7 @@ func forward(l net.Listener, path string) {
 // Tests shorten them.
 var (
 	watchInterval = 3 * time.Second
+	editorLimit   = time.Minute
 	redirectLimit = 30 * time.Second // for a browser that never asks
 )
 
@@ -188,7 +199,7 @@ func (s session) serve(ctx context.Context) error {
 }
 
 func reachable(ctx context.Context, web, link string) error {
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, editorLimit)
 	defer cancel()
 	client := http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	for _, url := range []string{web, link} {
@@ -205,6 +216,9 @@ func reachable(ctx context.Context, web, link string) error {
 			}
 			time.Sleep(250 * time.Millisecond)
 		}
+	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return fmt.Errorf("the editor did not answer within %.0f seconds\nThe lines of the VM above can show the reason", editorLimit.Seconds())
 	}
 	return ctx.Err()
 }

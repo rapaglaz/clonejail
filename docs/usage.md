@@ -117,7 +117,7 @@ A saved session contains everything in `/work`: the code, your changes and `node
 and extensions of the editor and the history of the terminal are not saved. `open` downloads nothing, gives the saved
 volume only to a VM without a network and repeats the isolation check.
 
-Enter, a second Ctrl+C, a closed window, SIGTERM and input without a terminal keep the code. A failed clone, a pull request
+Enter, a second Ctrl+C, Ctrl+\, a closed window, SIGTERM and input without a terminal keep the code. A failed clone, a pull request
 that cannot be fetched, an interrupted download and one that takes longer than 20 minutes are deleted without a question.
 If the removal of the VM cannot be confirmed, there is no question and the code stays.
 

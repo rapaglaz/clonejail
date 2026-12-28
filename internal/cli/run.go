@@ -53,7 +53,8 @@ type stops struct{ first, second context.Context }
 func watchSignals() (stops, func()) {
 	signals := make(chan os.Signal, 4)
 	// SIGPIPE means a closed stdout or stderr. On macOS, Go drops the one of a socket, so a closed browser tab is no signal.
-	signal.Notify(signals, os.Interrupt, syscall.SIGHUP, syscall.SIGTERM, syscall.SIGPIPE)
+	// SIGQUIT is Ctrl+\ in a terminal. By default Go would end the program at once and leave the VM.
+	signal.Notify(signals, os.Interrupt, syscall.SIGHUP, syscall.SIGTERM, syscall.SIGQUIT, syscall.SIGPIPE)
 	first, stopFirst := context.WithCancelCause(context.Background())
 	second, stopSecond := context.WithCancel(context.Background())
 	go func() {
@@ -199,20 +200,38 @@ func (s session) build(ctx context.Context, options ...string) error {
 	if err = os.CopyFS(dir, image.Files); err != nil {
 		return err
 	}
-	var list strings.Builder
-	if err = s.container(ctx, short, &list, "list", "--quiet"); err != nil {
+	found, err := s.resources(ctx, false)
+	if err != nil {
 		return err
 	}
 	args := slices.Concat([]string{"build", "--progress", "plain"}, options, []string{"-t", imageTag(), dir})
 	err = s.container(ctx, 15*time.Minute, terminal{s.out}, args...)
-	if !slices.Contains(strings.Fields(list.String()), "buildkit") {
-		var left error
-		for _, action := range []string{"stop", "delete"} {
+	// The build starts a stopped builder again. It belongs to the user, and its cache too.
+	var cleanup []string
+	if builder, existed := found["buildkit"]; !existed {
+		cleanup = []string{"stop", "delete"}
+	} else if builder.Status.State == "stopped" {
+		cleanup = []string{"stop"}
+	}
+	var left error
+	lost := false
+	if len(cleanup) == 1 && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+		// A builder that is still starting is "stopped" in the list too. Then "builder stop" reports success and leaves its VM, so
+		// only a running one can be kept.
+		now, unknown := s.resources(context.Background(), false)
+		if left = unknown; unknown == nil && now["buildkit"].Status.State != "running" {
+			cleanup, lost = []string{"stop", "delete"}, true
+		}
+	}
+	if len(cleanup) > 0 {
+		for _, action := range cleanup {
 			left = errors.Join(left, s.container(context.Background(), short, terminal{s.out}, "builder", action))
 		}
 		if left != nil {
 			// Not a result of the build: the tag can already point to the new image.
-			s.out.warn("The image builder could not be removed: %v", left)
+			s.out.warn("The image builder could not be stopped or removed: %v", left)
+		} else if lost {
+			s.out.warn("The image builder was removed with its cache, because it was not running yet. The next build creates a new one.")
 		}
 	}
 	return err
@@ -373,8 +392,8 @@ func (s session) runVM(ctx context.Context) error {
 	defer func() { cancel(); <-followed }()
 	go func() {
 		defer close(followed)
-		// The file may not exist yet.
-		_ = s.container(ctx, 24*time.Hour, &vmLog{out: s.out, token: s.token}, "exec", "--user", "node", s.name("vm"), "sh", "-c", ": >>"+editorLog+"; exec tail -n +1 -f "+editorLog)
+		// The file may not exist yet. A year means no limit, because the log ends with the session.
+		_ = s.container(ctx, 365*24*time.Hour, &vmLog{out: s.out, token: s.token}, "exec", "--user", "node", s.name("vm"), "sh", "-c", ": >>"+editorLog+"; exec tail -n +1 -f "+editorLog)
 		if ctx.Err() == nil {
 			s.out.warn("The log of the editor ended, the session continues while the VM runs.")
 		}

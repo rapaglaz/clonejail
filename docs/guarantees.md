@@ -27,12 +27,12 @@ of the installed Apple container and the local image. CI runs only the first gro
 | The port is in use on the Mac, also on all addresses or only on IPv6 | Take another port. The other program keeps its address | `TestBusyPort` |
 | Completion offers a session in use or in an unknown state, an option that the command refuses, or not all browsers | Offer only names and options that the command accepts, and each browser | `TestBashCompletion`, `TestZshCompletion`, `TestFishCompletion`, `TestListColumns` |
 | `completion` with an unknown shell, an option or a surplus word, or a script that differs from the file of this version | Refuse it, or print the exact file. Only in a terminal it prints the instructions for the shell instead. It needs no Apple container, home directory or terminal, because each new terminal can run it | `TestWrongArguments`, `TestCompletion`, `TestCompletionInTerminal` |
-| Builder already running | Leave it running. Clean up a new builder also after a build failure. A failed cleanup is a warning and does not change the result of the build | `TestBuilder`, `TestUpdate` |
+| Builder already running or stopped | Leave a running one alone. Stop one that was stopped before, but do not delete it, unless the build is interrupted before the builder runs. Then a message names the lost cache. Remove a new builder, also after a build failure. A failed cleanup is a warning and does not change the result of the build | `TestBuilder`, `TestInterruptedBuild`, `TestUpdate` |
 | Terminal control characters from the VM | Remove control characters except tabs and newlines | `TestTerminal`, `TestFailures` |
 | Missing ownership, a different role or a foreign resource | Refuse use or removal | `TestFailures` |
 | Failed download or remaining download VM | Do not start the editor VM. Delete an unfinished download without a question | `TestFailures`, `TestInterrupt` |
 | Probe exits with 1 or 2, returns no output or hangs | No editor link. Remove the VM and keep the code | `TestFailures`, `TestProbeTimeout`, `TestOpenFailures` |
-| Ctrl+C during download, startup or probe, followed by a second Ctrl+C | Continue cleanup independently of the interrupted command | `TestInterrupt` |
+| Ctrl+C during download, startup or probe, or Ctrl+\ during download, followed by the same key again | Continue cleanup independently of the interrupted command | `TestInterrupt` |
 | A failed, incomplete or duplicate list, or a successful deletion with a remaining VM | Warn that the VM may still run and keep the volume | `TestFailures` |
 | A remaining volume | Report the manual removal command and keep the state file | `TestClean` |
 | The language of the browser is not English | The redirect sets a cookie, so the editor is in English | `TestSession` |
@@ -48,7 +48,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 | macOS does not answer the question about the default browser | Chrome with a message after 3 seconds. Ctrl+C ends the session at once and opens no browser | `TestSystemBrowserLimit`, `TestDefaultBrowser` |
 | A wrong name in `CLONEJAIL_BROWSER` | Refuse a session before calling the engine, unless `--browser` is used. The other commands work | `TestDefaultBrowser` |
 | `open` after a run with another browser | The default browser again, the choice is not saved | `TestOpen`, `TestBrowser` |
-| SIGINT, SIGTERM or SIGHUP during use | Delete the containers and the socket directory, keep the code | `TestSession`, `TestCtrlC` |
+| SIGINT, SIGTERM, SIGHUP or SIGQUIT (Ctrl+\) during use | Delete the containers and the socket directory, keep the code | `TestSession`, `TestCtrlC` |
 | Ctrl+C in a terminal | Ask only after the removal of the VM is confirmed. Only `y` deletes the code | `TestCtrlC`, `TestNoQuestionWithoutProof` |
 | Keys pressed before the question | They are not an answer | `TestEarlyAnswer` |
 | SIGKILL during download or use | `incomplete` or `interrupted`. `clean` deletes the code only in the first case | `TestKilled` |
@@ -71,11 +71,17 @@ of the installed Apple container and the local image. CI runs only the first gro
 | `doctor` without the command, service or image | A hint, status 1 and no command that changes something | `TestDoctor` |
 | VM output with control characters, an imitated question, the complete token in a line or an endless line | Filter, prefix, token replaced, limit, no wrapping in the terminal | `TestVMLog`, `TestScreen`, `TestLogOfSession` |
 | The terminal is stopped, for example with Ctrl+S | The log waits in a file of the VM, so the editor continues | `TestAppleSession` |
+| A command ends successfully while the terminal is stopped, for example the download or the probe | Its result counts, also when the terminal continues after the limit of the command. The output waits and appears completely | `TestEndInStoppedTerminal` |
+| The download fails while the terminal is stopped | The reason appears when the terminal continues, before the result, but not after the limit of the download | `TestFailureInStoppedTerminal` |
+| The probe fails while the terminal is stopped | Remove the VM at the latest at the limit of the probe, one minute, also when the terminal does not continue | `TestFailedProbeInStoppedTerminal` |
+| A process that a command leaves in the background keeps its output open or writes to it | The result counts after at most one second of waiting, with the whole output of the command | `TestHelperProcess` |
 | The session ends while the terminal is stopped and the log of the VM waits for it | Remove the VM, and an unfinished download, without waiting for the terminal. The messages and the question appear when it continues, without more lines of the log. The rest of the log can be lost | `TestStoppedTerminal`, `TestSilentLog`, `TestAppleSession` |
 | Code in the editor VM closes `/work` or `/work/repo`, also for itself | `open` works again, because the main process does not start in `/work` and the start of the editor opens both | `TestSession`, `TestAppleSession` |
 | The editor ends on its own | The VM ends with it, and so does the session, unless code in the VM deleted the socket of the editor. The code is kept | `TestAppleSession` |
 | A command in the VM deletes everything in `/tmp` | The editor still accepts new connections | `TestAppleSession` |
 | The editor cannot start, for example because its files cannot be copied | The reason is in the log of the editor | `TestAppleSession` |
+| The editor does not answer within a minute | An error that names the editor and its log. Remove the VM and keep the code | `TestSilentEditor` |
+| Accepting a connection on one of the two ports fails for a moment | The port works again | `TestForwardAfterError` |
 | The command that shows the log of the editor fails | A warning, the session continues | `TestLogOfSession`, `TestAppleSession` |
 | The probe has not passed | The editor server does not start | `TestSession`, `TestFailures` |
 | Hostile code fills the disk of the Mac from the editor VM | The main process has its own user, `/tmp` and the home directory have a size limit, and the kernel is silent | `TestSession`, `TestAppleSession` |

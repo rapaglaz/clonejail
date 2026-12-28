@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -19,7 +20,10 @@ import (
 	"time"
 )
 
-const sample = "https://example.com/o/x"
+const (
+	sample     = "https://example.com/o/x"
+	shortLines = 300 // more than a terminal can hold, less than a pipe
+)
 
 func TestMain(m *testing.M) {
 	if dir := os.Getenv("CJ_FAKE"); dir != "" {
@@ -31,6 +35,15 @@ func TestMain(m *testing.M) {
 			watchInterval = 50 * time.Millisecond
 			if os.Getenv("CJ_FAULT") == "slow-probe" {
 				probeLimit = 3 * time.Second
+			}
+			if os.Getenv("CJ_FAULT") == "silent-editor" {
+				editorLimit = 2 * time.Second
+			}
+			if os.Getenv("CJ_FAULT") == "short-probe-fails" {
+				probeLimit = 5 * time.Second
+			}
+			if os.Getenv("CJ_FAULT") == "short-fetch" {
+				downloadLimit = 5 * time.Second
 			}
 			if slices.Contains([]string{"idle-browser", "hang-browser"}, os.Getenv("CJ_FAULT")) {
 				redirectLimit = 2 * time.Second
@@ -107,6 +120,33 @@ func fake(dir string, args []string) int {
 		write("flooded", stage)
 		hang()
 	}
+	// Writes less than one pipe can hold, so the command can end while the terminal is stopped.
+	short := func(stage string) {
+		if fault != "short-"+stage {
+			return
+		}
+		write("waiting", stage)
+		for read("stopped-terminal") == "" {
+			time.Sleep(10 * time.Millisecond)
+		}
+		for range shortLines {
+			fmt.Println("short " + strings.Repeat("x", 100))
+		}
+		write("ended", stage)
+	}
+	if script := map[string]string{
+		"helper-silent": "exec /bin/sleep 60",
+		"helper-slow":   "while echo x; do /bin/sleep 0.1; done",
+		"helper-fast":   "exec /usr/bin/yes",
+	}[fault]; script != "" {
+		// Like a process in the background that inherits the output and stays longer than the command.
+		helper := exec.Command("/bin/sh", "-c", script)
+		helper.Stdout, helper.Stderr = os.Stdout, os.Stderr
+		if err := helper.Start(); err != nil {
+			panic(err)
+		}
+		write(fmt.Sprintf("pid-%d", helper.Process.Pid), "")
+	}
 	last := args[len(args)-1]
 	if filepath.Base(os.Args[0]) == "open" {
 		write("opened", last)
@@ -156,10 +196,6 @@ func fake(dir string, args []string) int {
 		if fault != "absent" {
 			fmt.Println(imageTag())
 		}
-	case call == "list --quiet":
-		if fault == "builder" {
-			fmt.Println("buildkit")
-		}
 	case args[0] == "build":
 		for _, file := range []string{"Dockerfile", "guard.sh", "fetch.sh", "limit.sh", "start.sh", "bridge.js", "probe.js"} {
 			if read(filepath.Join(last, file)) == "" {
@@ -169,6 +205,11 @@ func fake(dir string, args []string) int {
 		if fault == "build" {
 			return 1
 		}
+		pause("build-start")
+		if fault == "hang-build" {
+			write("builder-runs", "yes")
+		}
+		pause("build")
 	case args[0] == "builder":
 		if fault == "builder-stays" {
 			return 1
@@ -225,6 +266,12 @@ func fake(dir string, args []string) int {
 		}
 		pause(role)
 		flood(role)
+		short(role)
+		if fault == "short-fetch-fails" && role == "fetch" {
+			short("fetch-fails")
+			fmt.Fprintln(os.Stderr, "fatal: the reason")
+			return 1
+		}
 	case call == "volume list --format json" || call == "list --all --format json":
 		if read("probed") != "" || read("list-fault") != "" {
 			switch fault {
@@ -249,6 +296,13 @@ func fake(dir string, args []string) int {
 			kind = "volumes"
 		}
 		rows := []any{map[string]any{"id": "unrelated", "configuration": map[string]any{"labels": map[string]string{}}}}
+		state := map[string]string{"builder": "running", "builder-stopped": "stopped", "hang-build": "stopped", "hang-build-start": "stopped"}[fault]
+		if read("builder-runs") != "" {
+			state = "running"
+		}
+		if state != "" && kind == "containers" {
+			rows = append(rows, map[string]any{"id": "buildkit", "configuration": map[string]any{"labels": map[string]string{}}, "status": map[string]any{"state": state}})
+		}
 		files, _ := os.ReadDir(kind)
 		for _, file := range files {
 			var labels map[string]string
@@ -281,6 +335,12 @@ func fake(dir string, args []string) int {
 		write("probed", "yes")
 		pause("probe")
 		flood("probe")
+		short("probe")
+		if fault == "short-probe-fails" {
+			short("probe-fails")
+			fmt.Println("FAIL no host directories")
+			return 1
+		}
 		if read("token") != "" {
 			write("unexpected", "editor before the end of the probe")
 		}
@@ -529,17 +589,50 @@ func TestLicenseRefused(t *testing.T) {
 }
 
 func TestBuilder(t *testing.T) {
-	for _, fault := range []string{"builder", "build", "new", "builder-stays"} {
+	for fault, want := range map[string]string{
+		"builder": "", "builder-stopped": "builder stop\n",
+		"build": "builder stop\nbuilder delete\n", "new": "builder stop\nbuilder delete\n", "builder-stays": "builder stop\nbuilder delete\n",
+	} {
 		t.Run(fault, func(t *testing.T) {
 			f := setup(t, fault)
 			var out strings.Builder
 			s := session{out: newScreen(&out)}
 			err := s.build(t.Context())
-			if strings.Contains(out.String(), "builder could not be removed") != (fault == "builder-stays") {
+			if strings.Contains(out.String(), "builder could not be stopped or removed") != (fault == "builder-stays") {
 				t.Fatal(out.String())
 			}
-			if (err != nil) != (fault == "build") || strings.Contains(f.get("calls"), "builder stop\nbuilder delete") != (fault != "builder") {
-				t.Fatal(err, f.get("calls"))
+			// The build is the control: only what comes after it can be the cleanup.
+			_, build, built := strings.Cut(f.get("calls"), "\nbuild ")
+			_, cleanup, _ := strings.Cut(build, "\n")
+			if (err != nil) != (fault == "build") || !built || cleanup != want {
+				t.Fatalf("%v, cleanup %q\n%s", err, cleanup, f.get("calls"))
+			}
+		})
+	}
+}
+
+// Until the builder runs, "builder stop" reports success and leaves the VM that is starting. Only "builder delete" removes it.
+func TestInterruptedBuild(t *testing.T) {
+	for fault, want := range map[string]string{"hang-build": "builder stop\n", "hang-build-start": "builder stop\nbuilder delete\n"} {
+		t.Run(fault, func(t *testing.T) {
+			f := setup(t, fault)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			ended := make(chan error, 1)
+			var out strings.Builder
+			go func() { ended <- session{out: newScreen(&out)}.build(ctx) }()
+			f.wait(t, "waiting")
+			cancel()
+			if err := <-ended; !errors.Is(err, context.Canceled) {
+				t.Fatal(err)
+			}
+			_, build, _ := strings.Cut(f.get("calls"), "\nbuild ")
+			_, cleanup, _ := strings.Cut(build, "\n")
+			if cleanup = strings.ReplaceAll(cleanup, "list --all --format json\n", ""); cleanup != want {
+				t.Fatalf("cleanup %q", cleanup)
+			}
+			if strings.Contains(out.String(), "removed with its cache") != strings.Contains(want, "delete") {
+				t.Fatalf("message %q", out.String())
 			}
 		})
 	}
@@ -634,8 +727,12 @@ func freePort(t *testing.T) string {
 }
 
 func TestInterrupt(t *testing.T) {
-	for _, role := range []string{"fetch", "vm", "probe"} {
-		t.Run(role, func(t *testing.T) {
+	for _, test := range []struct {
+		role   string
+		signal syscall.Signal
+	}{{"fetch", syscall.SIGINT}, {"vm", syscall.SIGINT}, {"probe", syscall.SIGINT}, {"fetch", syscall.SIGQUIT}} {
+		role := test.role
+		t.Run(role+" "+test.signal.String(), func(t *testing.T) {
 			f := setup(t, "hang-"+role)
 			port := freePort(t)
 			cmd, out := f.child(t, port)
@@ -645,9 +742,9 @@ func TestInterrupt(t *testing.T) {
 				t.Fatal("app port opened before verification", err)
 			}
 			defer l.Close()
-			cmd.Process.Signal(os.Interrupt)
+			cmd.Process.Signal(test.signal)
 			f.wait(t, "removing")
-			cmd.Process.Signal(os.Interrupt)
+			cmd.Process.Signal(test.signal)
 			if err := cmd.Wait(); err == nil || strings.Contains(out.String(), "?tkn=") || f.get("opened") != "" {
 				t.Fatal(err, out)
 			}
@@ -696,7 +793,7 @@ func (f fixture) editor(t *testing.T) (socket, token string) {
 }
 
 func TestSession(t *testing.T) {
-	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT} {
 		t.Run(sig.String(), func(t *testing.T) {
 			f := setup(t, "")
 			port := freePort(t)
