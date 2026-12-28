@@ -8,7 +8,6 @@ import (
 	"strings"
 	"sync"
 	"syscall"
-	"time"
 	"unsafe"
 )
 
@@ -95,7 +94,6 @@ type vmLog struct {
 	out   *screen
 	token string
 	copy  *strings.Builder // optional, for the answer of the probe
-	queue *backlog         // optional, for a VM that must not wait for the terminal
 	line  []byte
 	cut   bool
 }
@@ -137,131 +135,7 @@ func (l *vmLog) flush() {
 		// A wrapped line would continue in the first column without the prefix, so wrapping is off for this line.
 		line = "\x1b[?7l" + line + "\x1b[?7h"
 	}
-	if l.queue != nil {
-		l.queue.add(line + "\n")
-		return
-	}
 	io.WriteString(l.out, line+"\n")
-}
-
-const (
-	backlogLimit = 1000
-	skippedLines = "%d lines of the log were skipped, because the terminal did not take them."
-)
-
-// backlog takes the output of a running VM at once and prints it in its own goroutine. Otherwise a stopped terminal, for
-// example after Ctrl+S, would fill the pipe to the VM, and the editor hangs when it cannot write.
-type backlog struct {
-	out        *screen
-	mu         sync.Mutex
-	waiting    []output
-	skipped    int
-	ended, cut bool
-	wake       chan struct{}
-	done       chan struct{}
-}
-
-// output is a text and the number of log lines that are lost without it.
-type output struct {
-	text  string
-	lines int
-}
-
-func newBacklog(out *screen) *backlog {
-	b := &backlog{out: out, wake: make(chan struct{}, 1), done: make(chan struct{})}
-	go b.print()
-	return b
-}
-
-// change also wakes up the goroutine that prints.
-func (b *backlog) change(action func()) {
-	b.mu.Lock()
-	action()
-	b.mu.Unlock()
-	select {
-	case b.wake <- struct{}{}:
-	default:
-	}
-}
-
-// add takes a line of the log. The VM decides how many there are, so there is a limit.
-func (b *backlog) add(line string) {
-	b.change(func() {
-		if len(b.waiting) < backlogLimit {
-			b.waiting = append(b.waiting, output{line, 1})
-		} else {
-			b.skipped++
-		}
-	})
-}
-
-// Write takes a message of clonejail. There are only a few, so none is skipped.
-func (b *backlog) Write(p []byte) (int, error) {
-	b.change(func() {
-		b.report()
-		b.waiting = append(b.waiting, output{string(p), 0})
-	})
-	return len(p), nil
-}
-
-// report puts the message about the skipped lines after all that wait, because these lines came later. It needs the lock.
-func (b *backlog) report() {
-	if b.skipped > 0 {
-		b.waiting = append(b.waiting, output{b.out.paint(yellow, "!") + " " + fmt.Sprintf(skippedLines, b.skipped) + "\n", b.skipped})
-		b.skipped = 0
-	}
-}
-
-// next returns an empty text when nothing waits.
-func (b *backlog) next() (text string, end bool) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.cut {
-		return "", true
-	}
-	if len(b.waiting) == 0 {
-		b.report()
-	}
-	if len(b.waiting) == 0 {
-		return "", b.ended
-	}
-	text = b.waiting[0].text
-	b.waiting = b.waiting[1:]
-	return text, false
-}
-
-func (b *backlog) print() {
-	defer close(b.done)
-	for {
-		text, end := b.next()
-		switch {
-		case end:
-			return
-		case text == "":
-			<-b.wake
-		default:
-			io.WriteString(b.out, text)
-		}
-	}
-}
-
-// finish prints the rest at the end of a session and returns the number of lost log lines. A stopped terminal must not delay
-// the removal of the VM, so there is a limit.
-func (b *backlog) finish() (lost int) {
-	b.change(func() { b.ended = true })
-	select {
-	case <-b.done:
-	case <-time.After(time.Second):
-	}
-	b.change(func() {
-		// Nothing may come after a question.
-		b.cut = true
-		lost = b.skipped
-		for _, o := range b.waiting {
-			lost += o.lines
-		}
-	})
-	return lost
 }
 
 // close prints a last line that has no end.

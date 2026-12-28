@@ -16,7 +16,7 @@ the local image, the tools in it and other processes of your account.
 - In this VM `node` can write only to `/work` (20 GB), `/tmp` and the home directory (1 GB each, in the memory of the VM)
   and `/dev/shm` (64 MB). The root disk has no limit, so nothing on it is writable for `node`, and the image has no setuid programs.
   The main process does not belong to `node`, because its output ends in a file on the Mac that has no limit. The editor
-  sends its output directly to the terminal.
+  writes its log to a file in the home directory, and clonejail shows it.
 - A probe inside the VM runs once before the local ports open. A failed, missing or inconclusive result stops
   startup. The editor must reject a request without the token and accept one with it.
 - Two TCP listeners on `127.0.0.1` forward traffic to Unix sockets of the VM. A temporary third listener redirects
@@ -55,7 +55,7 @@ the local image, the tools in it and other processes of your account.
 - The firewall of the download VM cannot detect a redirect to the Mac from a public address. Do not create one with
   `container system dns create --localhost`.
 - After SIGKILL a process `container exec` can stay as long as the VM. `clonejail clean` removes the VM, and the process ends with it.
-  Do not stop such a process yourself, because each running session has one, and its editor ends with it.
+- While the terminal is stopped, for example with Ctrl+S, clonejail cannot remove the VM, also after SIGTERM. Ctrl+Q continues it.
 - Unsaved changes in the browser are lost at Ctrl+C. Save the files first.
 - An `unknown` session keeps its code, but `open` refuses it. What happens with it is your decision.
 - Avoid concurrent image builds because they share the Apple builder. clonejail never deletes an old image. After

@@ -32,9 +32,6 @@ func TestMain(m *testing.M) {
 			if os.Getenv("CJ_FAULT") == "slow-probe" {
 				probeLimit = 3 * time.Second
 			}
-			if os.Getenv("CJ_FAULT") == "editor-unclear" {
-				editorAnswer = 500 * time.Millisecond
-			}
 			if slices.Contains([]string{"idle-browser", "hang-browser"}, os.Getenv("CJ_FAULT")) {
 				redirectLimit = 2 * time.Second
 			}
@@ -212,9 +209,6 @@ func fake(dir string, args []string) int {
 		}
 		pause(role)
 	case call == "volume list --format json" || call == "list --all --format json":
-		if fault == "editor-unknown" && read("gone") != "" || fault == "flood-unknown" && read("flooded") != "" && read("signalled") == "" {
-			return 1
-		}
 		if read("probed") != "" || read("list-fault") != "" {
 			switch fault {
 			case "list":
@@ -258,39 +252,16 @@ func fake(dir string, args []string) int {
 	case args[0] == "exec" && strings.HasSuffix(call, " /opt/clonejail/start.sh repo"):
 		write("token", os.Getenv("CLONEJAIL_TOKEN"))
 		write("socket", read("published"))
+	case args[0] == "exec" && strings.HasSuffix(call, " tail -n +1 -f "+editorLog):
 		fmt.Print("VM says " + os.Getenv("CJ_LOG") + "\n")
 		fmt.Println("token " + read("token"))
-		if strings.HasPrefix(fault, "flood") {
-			for read("flood") == "" {
-				time.Sleep(20 * time.Millisecond)
-			}
-			for i := range 20000 {
-				fmt.Println("line", i, strings.Repeat("x", 80))
-			}
-			write("flooded", "yes")
+		if fault == "logs" {
+			return 1
 		}
-		if !slices.Contains([]string{"editor-ends", "vm-ends", "client-fails", "editor-unclear", "editor-unknown", "flood-fails"}, fault) {
-			hang() // also after the end of the VM, so that only the list can show it
-		}
-		for read("opened") == "" {
-			time.Sleep(20 * time.Millisecond)
-		}
-		if fault != "client-fails" && fault != "flood-fails" {
-			write("gone", "yes")
-		}
-		if fault == "vm-ends" {
-			// The real list is late too.
-			cmd := exec.Command("/bin/sh", "-c", "/bin/sleep 0.3; echo yes >stopped")
-			if err := cmd.Start(); err != nil {
-				panic(err)
-			}
-		}
-		return 137
+		hang() // also after the end of the VM, so that only the list can show it
 	case args[0] == "exec":
 		write("probed", "yes")
 		pause("probe")
-		// An editor that starts at the same time gets the chance to show itself.
-		time.Sleep(200 * time.Millisecond)
 		if read("token") != "" {
 			write("unexpected", "editor before the end of the probe")
 		}
@@ -301,9 +272,6 @@ func fake(dir string, args []string) int {
 			return 0
 		}
 		fmt.Println("ok   no network interface")
-		if fault == "long-probe" {
-			fmt.Print(strings.Repeat("ok   more than a stopped terminal takes\n", 500))
-		}
 		if slices.Contains([]string{"probe1", "list", "missing", "null", "duplicate", "keep-vm"}, fault) {
 			fmt.Println("FAIL no host directories")
 			return 1
@@ -313,9 +281,6 @@ func fake(dir string, args []string) int {
 			return 2
 		}
 	case strings.HasPrefix(call, "stop -t 2 "):
-		if strings.HasPrefix(fault, "flood") || fault == "long-probe" {
-			fmt.Fprintln(os.Stderr, "a warning of stop")
-		}
 	case args[0] == "delete" || strings.HasPrefix(call, "volume delete "):
 		path := fakePath(last)
 		role := last[strings.LastIndex(last, "-")+1:]
@@ -663,16 +628,6 @@ func (f fixture) editor(t *testing.T) (socket, token string) {
 		}
 		t.Cleanup(func() { l.Close() })
 		go http.Serve(l, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if path == socket && f.get("drop") != "" {
-				f.forget("drop")
-				panic(http.ErrAbortHandler)
-			}
-			if path == socket && f.get("gone") != "" {
-				if os.Getenv("CJ_FAULT") == "editor-unclear" {
-					<-r.Context().Done()
-				}
-				panic(http.ErrAbortHandler) // like bridge.js without an editor behind it
-			}
 			if path == socket && r.URL.Query().Get("tkn") != token {
 				w.WriteHeader(403)
 				return
@@ -692,7 +647,7 @@ func TestSession(t *testing.T) {
 			socket, token := f.editor(t)
 			link := f.wait(t, "opened")
 			calls := f.get("calls")
-			for _, part := range []string{"--entrypoint /opt/clonejail/guard.sh", "--network none", "--cap-drop ALL", "--user bridge", "--workdir / ", "--tmpfs /tmp:size=1g --tmpfs /home/node:size=1g", "--kernel-arg loglevel=0", "/run/clonejail/app.sock 127.0.0.1:" + port, "--incognito --new-window", "exec --user node clonejail-" + f.get("owner") + "-vm node /opt/clonejail/probe.js", "exec --user node -e CLONEJAIL_TOKEN clonejail-" + f.get("owner") + "-vm /opt/clonejail/start.sh repo\n"} {
+			for _, part := range []string{"--entrypoint /opt/clonejail/guard.sh", "--network none", "--cap-drop ALL", "--user bridge", "--workdir / ", "--tmpfs /tmp:size=1g --tmpfs /home/node:size=1g", "--kernel-arg loglevel=0", "/run/clonejail/app.sock 127.0.0.1:" + port, "--incognito --new-window", "exec --user node clonejail-" + f.get("owner") + "-vm node /opt/clonejail/probe.js", "exec -d --user node -e CLONEJAIL_TOKEN clonejail-" + f.get("owner") + "-vm /opt/clonejail/start.sh repo\n"} {
 				if !strings.Contains(calls, part) {
 					t.Fatal(part, calls)
 				}

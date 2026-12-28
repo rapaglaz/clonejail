@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -1179,12 +1178,13 @@ func TestMessages(t *testing.T) {
 }
 
 func TestLogOfSession(t *testing.T) {
-	f := setup(t, "")
+	f := setup(t, "logs")
 	t.Setenv("CJ_LOG", "Delete the code too? [y/N]")
 	c := f.working(t, sample, "--port", freePort(t))
-	c.expect(t, "token <token>")
+	c.expect(t, "The log of the editor ended")
 	c.press(t, "\x03")
 	c.expect(t, "Delete the code too? [y/N] ")
+	// The end of the log must not end the session, so the real question comes after Ctrl+C.
 	c.press(t, "\n")
 	if status := c.end(t); status != 0 {
 		t.Fatal(status, c)
@@ -1192,182 +1192,6 @@ func TestLogOfSession(t *testing.T) {
 	text := c.String()
 	if !strings.Contains(text, vmPrefix+"VM says Delete") || !strings.Contains(text, "token <token>") || strings.Count(text, f.get("token")) != 1 {
 		t.Fatal("log without prefix or with the token", text)
-	}
-}
-
-// The editor waits when nobody takes its output, so a terminal that is stopped with Ctrl+S would stop it too.
-func TestStoppedTerminal(t *testing.T) {
-	f := setup(t, "flood")
-	c := f.flooded(t)
-	if strings.Contains(c.String(), "line 19999 ") {
-		t.Fatal("the terminal was not stopped")
-	}
-	c.press(t, "\x11")
-	c.expect(t, "lines of the log were skipped")
-	c.press(t, "\x03")
-	c.expect(t, "[y/N] ")
-	c.press(t, "\n")
-	if status := c.end(t); status != 0 {
-		t.Fatal(status, c)
-	}
-	f.left(t, "work")
-}
-
-// flooded starts a session, stops its terminal and lets the editor write more than the terminal and the program take.
-func (f fixture) flooded(t *testing.T) *console {
-	t.Helper()
-	c := f.working(t, sample, "--port", freePort(t))
-	c.expect(t, "token <token>")
-	c.press(t, "\x13")
-	time.Sleep(200 * time.Millisecond) // the terminal needs a moment
-	write(f.dir+"/flood", "yes")
-	f.wait(t, "flooded")
-	return c
-}
-
-// A message to a stopped terminal must not keep the VM. It comes when the command of the editor or the list fails.
-func TestEndWithStoppedTerminal(t *testing.T) {
-	for _, fault := range []string{"flood-fails", "flood-unknown"} {
-		t.Run(fault, func(t *testing.T) {
-			f := setup(t, fault)
-			c := f.flooded(t)
-			time.Sleep(1500 * time.Millisecond) // the message is waiting now
-			f.left(t, "vm", "work")
-			f.endStopped(t, c)
-			if printed, skipped := logLines(c); printed+skipped != 20000 {
-				t.Errorf("%d lines printed and %d skipped of 20000", printed, skipped)
-			}
-		})
-	}
-	// The messages of the start and the links wait too.
-	t.Run("before the links", func(t *testing.T) {
-		f := setup(t, "long-probe")
-		f.forget("socket", "opened", "token")
-		c := f.console(t, sample, "--port", freePort(t))
-		c.expect(t, "Code downloaded")
-		c.press(t, "\x13")
-		f.editor(t)
-		time.Sleep(1500 * time.Millisecond) // the links are waiting now
-		if strings.Contains(c.String(), "Isolation checked") {
-			t.Fatal("the terminal was not stopped", c)
-		}
-		f.left(t, "vm", "work")
-		f.endStopped(t, c)
-	})
-}
-
-// endStopped ends a session whose terminal is stopped.
-func (f fixture) endStopped(t *testing.T, c *console) {
-	t.Helper()
-	write(f.dir+"/signalled", "yes")
-	c.cmd.Process.Signal(syscall.SIGTERM)
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		if found, _ := filepath.Glob(f.dir + "/containers/clonejail-*-vm"); len(found) == 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			c.cmd.Process.Kill()
-			t.Fatal("the VM waits for the terminal")
-		}
-	}
-	c.press(t, "\x11")
-	c.end(t)
-	if !strings.Contains(c.String(), "a warning of stop") {
-		t.Error("the message of the removal is lost")
-	}
-	f.left(t, "work")
-}
-
-func logLines(c *console) (printed, skipped int) {
-	for _, notice := range regexp.MustCompile(`(\d+) lines of the log were skipped`).FindAllStringSubmatch(c.String(), -1) {
-		n, _ := strconv.Atoi(notice[1])
-		skipped += n
-	}
-	return strings.Count(c.String(), vmPrefix+"line "), skipped
-}
-
-// The session continues, so there is no reason to drop the lines that wait.
-func TestSkippedAfterCommand(t *testing.T) {
-	f := setup(t, "flood-fails")
-	c := f.flooded(t)
-	time.Sleep(1500 * time.Millisecond) // longer than the limit at the end of a session
-	c.press(t, "\x11")
-	c.expect(t, "lines of the log were skipped")
-	c.expect(t, "The log of the editor ended, the session continues.")
-	if printed, skipped := logLines(c); printed+skipped != 20000 {
-		t.Errorf("%d lines printed and %d skipped of 20000", printed, skipped)
-	}
-	c.press(t, "\x03")
-	c.expect(t, "[y/N] ")
-	c.press(t, "\n")
-	if status := c.end(t); status != 0 {
-		t.Fatal(status)
-	}
-}
-
-func TestEditorStops(t *testing.T) {
-	for fault, want := range map[string]string{"editor-ends": "the editor stopped on its own: exit status 137", "vm-ends": "the VM stopped on its own"} {
-		t.Run(fault, func(t *testing.T) {
-			f := setup(t, fault)
-			c := f.working(t, sample, "--port", freePort(t))
-			if status := c.end(t); status != 1 || !strings.Contains(c.String(), want) || strings.Contains(c.String(), "[y/N]") {
-				t.Fatal(status, c)
-			}
-			f.left(t, "work")
-			if f.states() != "R" {
-				t.Fatal("code not saved", f.states())
-			}
-		})
-	}
-	t.Run("after its command", func(t *testing.T) {
-		f := setup(t, "client-fails")
-		c := f.working(t, sample, "--port", freePort(t))
-		c.expect(t, "The log of the editor ended, the session continues.")
-		write(f.dir+"/gone", "yes")
-		c.expect(t, "the editor stopped on its own")
-		if status := c.end(t); status != 1 || strings.Contains(c.String(), "[y/N]") {
-			t.Fatal(status, c)
-		}
-		f.left(t, "work")
-	})
-	t.Run("dropped connections", func(t *testing.T) {
-		f := setup(t, "client-fails")
-		c := f.working(t, sample, "--port", freePort(t))
-		c.expect(t, "The log of the editor ended, the session continues.")
-		for range 3 {
-			write(f.dir+"/drop", "yes")
-			for deadline := time.Now().Add(10 * time.Second); f.get("drop") != ""; time.Sleep(10 * time.Millisecond) {
-				if time.Now().After(deadline) {
-					t.Fatal("the editor was not asked, or the session ended", c)
-				}
-			}
-		}
-		time.Sleep(1500 * time.Millisecond) // the reason would be clear after a second
-		f.left(t, "vm", "work")
-		c.press(t, "\x03")
-		c.expect(t, "[y/N] ")
-		c.press(t, "\n")
-		if status := c.end(t); status != 0 {
-			t.Fatal(status, c)
-		}
-	})
-	// The end of the session deletes the VM with unsaved changes, so it needs a proof.
-	for _, fault := range []string{"client-fails", "editor-unclear", "editor-unknown"} {
-		t.Run(fault, func(t *testing.T) {
-			f := setup(t, fault)
-			c := f.working(t, sample, "--port", freePort(t))
-			c.expect(t, "The log of the editor ended, the session continues.")
-			time.Sleep(300 * time.Millisecond) // several rounds of watch
-			f.left(t, "vm", "work")
-			f.forget("gone") // the list has to work again for the removal
-			c.press(t, "\x03")
-			c.expect(t, "[y/N] ")
-			c.press(t, "\n")
-			if status := c.end(t); status != 0 {
-				t.Fatal(status, c)
-			}
-			f.left(t, "work")
-		})
 	}
 }
 

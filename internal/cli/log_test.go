@@ -1,11 +1,8 @@
 package cli
 
 import (
-	"fmt"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 )
 
 func TestVMLog(t *testing.T) {
@@ -80,66 +77,4 @@ func TestScreen(t *testing.T) {
 	if o := newScreen(&out); o.tty || o.color {
 		t.Fatal("colours without a terminal")
 	}
-}
-
-// slow is a terminal that takes nothing until it is opened.
-type slow struct {
-	open chan struct{}
-	mu   sync.Mutex
-	text strings.Builder
-}
-
-func (s *slow) Write(p []byte) (int, error) {
-	<-s.open
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.text.Write(p)
-}
-
-func (s *slow) String() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.text.String()
-}
-
-func TestBacklog(t *testing.T) {
-	const written = backlogLimit + 500
-	fill := func(b *backlog) {
-		log := vmLog{out: b.out, queue: b}
-		for i := range written {
-			fmt.Fprintf(&log, "line %d\n", i)
-		}
-	}
-	t.Run("terminal continues", func(t *testing.T) {
-		w := &slow{open: make(chan struct{})}
-		b := newBacklog(newScreen(w))
-		fill(b)
-		close(w.open)
-		if lost := b.finish(); lost != 0 {
-			t.Fatal("lost lines:", lost)
-		}
-		var skipped int
-		text := w.String()
-		_, notice, _ := strings.Cut(text, "! ")
-		fmt.Sscanf(notice, "%d lines of the log were skipped", &skipped)
-		if printed := strings.Count(text, vmPrefix+"line "); skipped == 0 || printed < backlogLimit || printed+skipped != written {
-			t.Fatalf("%d printed, %d skipped", printed, skipped)
-		}
-	})
-	t.Run("terminal stays stopped", func(t *testing.T) {
-		w := &slow{open: make(chan struct{})}
-		b := newBacklog(newScreen(w))
-		fill(b)
-		started := time.Now()
-		lost := b.finish()
-		if waited := time.Since(started); waited > 5*time.Second {
-			t.Fatal("the end of the session waited for the terminal", waited)
-		}
-		close(w.open)
-		<-b.done
-		// Only the line that was already on its way. The rest could come after a question.
-		if printed := strings.Count(w.String(), "\n"); printed > 1 || printed+lost != written {
-			t.Fatalf("%d lines after the end, %d lost", printed, lost)
-		}
-	})
 }

@@ -351,9 +351,9 @@ head -c 65536 /dev/zero >/tmp/filler && rm /tmp/filler && echo "control written"
 		t.Errorf("root disk: %s", got)
 	}
 	// Apple container saves the output of the main process on the Mac without a limit.
-	const output = `for stream in /proc/[0-9]*/fd/[12]; do (echo "written to a stream" >"$stream") 2>/dev/null; done; true`
+	const output = `for stream in /proc/[0-9]*/fd/[12]; do (echo "written to a stream" >>"$stream") 2>/dev/null; done; true`
 	s.must(t, "exec", "--user", "node", vm, "sh", "-c", output)
-	c.expect(t, "written to a stream") // the control: the stream of the editor ends in the terminal
+	c.expect(t, "written to a stream") // the control: the file with the log of the editor is shown in the terminal
 	if got := s.must(t, "logs", vm); strings.Contains(got, "written to a stream") {
 		t.Error("the VM can write to its log on the Mac")
 	}
@@ -454,14 +454,22 @@ func TestAppleSession(t *testing.T) {
 	s.must(t, "exec", "--user", "node", vm, "test", "-d", "/work/repo/.git")
 	offline()
 	s.checkDisk(t, c)
-	// The command on the Mac can fail alone. The editor still works, so the session must go on.
-	command := "^container exec --user node -e CLONEJAIL_TOKEN " + vm + " "
-	if err := exec.Command("/usr/bin/pkill", "-KILL", "-f", command).Run(); err != nil {
-		t.Fatal("no command of the editor:", err)
+	// A stopped terminal must not stop the editor. The text is more than all pipes on the way can hold.
+	c.press(t, "\x13")
+	s.must(t, "exec", "--user", "node", vm, "sh", "-ec", "yes 'a line for a stopped terminal' | head -n 100000 >>"+editorLog+"; echo last line >>"+editorLog)
+	time.Sleep(2 * time.Second)
+	if strings.Contains(c.String(), "last line") {
+		t.Fatal("the terminal was not stopped")
 	}
-	c.expect(t, "The log of the editor ended, the session continues.")
-	// Nobody takes the log now. It is more than a pipe can hold, and the editor must not wait or end because of it.
-	s.must(t, "exec", "--user", "node", vm, "sh", "-ec", `head -c 1000000 /dev/zero | timeout 20 tee "/proc/$(pgrep -xo code)/fd/1" >/dev/null`)
+	s.checkEditor(t, c.String())
+	c.press(t, "\x11")
+	c.expect(t, "last line")
+	// The command that shows the log can fail alone. The editor still works, so the session must go on.
+	command := "^container exec --user node " + vm + " sh -c .*tail"
+	if err := exec.Command("/usr/bin/pkill", "-KILL", "-f", command).Run(); err != nil {
+		t.Fatal("no command for the log:", err)
+	}
+	c.expect(t, "The log of the editor ended")
 	s.checkEditor(t, c.String())
 	s.must(t, "exec", "-d", "--user", "node", vm, "node", "-e", `require("node:http").createServer((_,r)=>r.end("ready")).listen(`+s.port+`,"127.0.0.1")`)
 	client := http.Client{Timeout: 2 * time.Second}
@@ -502,39 +510,22 @@ func TestAppleSession(t *testing.T) {
 	status(interrupted)
 	finish(step("clean"), "y\n")
 	status(saved)
-	// The command of the editor can survive kill -9, but not the removal of the VM.
+	// The command that shows the log can survive kill -9, but not the removal of the VM.
 	for deadline := time.Now().Add(10 * time.Second); exec.Command("/usr/bin/pgrep", "-f", command).Run() == nil; time.Sleep(100 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatal("the command of the editor remains after clean")
+			t.Fatal("the command for the log remains after clean")
 		}
 	}
 	t.Log("change kept, home directory new, killed session cleaned")
 
-	for want, end := range map[string][]string{
-		"the editor stopped on its own": {"exec", "--user", "node", vm, "pkill", "-x", "code"},
-		"the VM stopped on its own":     {"stop", "-t", "2", vm},
-	} {
-		c = reopened()
-		s.must(t, end...)
-		if code := c.end(t); code == 0 || !strings.Contains(c.String(), want) {
-			_, end, _ := strings.Cut(c.String(), "Ctrl+C deletes") // without the token
-			t.Fatalf("status %d, no %q in %s", code, want, end)
-		}
-		status(saved)
-		t.Log(want)
-	}
-
+	// bridge.js has to end the VM when the editor ends.
 	c = reopened()
-	if err := exec.Command("/usr/bin/pkill", "-KILL", "-f", command).Run(); err != nil {
-		t.Fatal("no command of the editor:", err)
-	}
-	c.expect(t, "The log of the editor ended, the session continues.")
 	s.must(t, "exec", "--user", "node", vm, "pkill", "-x", "code")
-	if code := c.end(t); code == 0 || !strings.Contains(c.String(), "the editor stopped on its own") {
-		t.Fatalf("status %d, the end of the editor without its command was not noticed", code)
+	if code := c.end(t); code == 0 || !strings.Contains(c.String(), "the VM stopped on its own") {
+		t.Fatalf("status %d, the end of the editor was not noticed", code)
 	}
 	status(saved)
-	t.Log("end of the editor noticed without its command")
+	t.Log("the VM ends with the editor")
 
 	// Apple container can finish a start after kill -9 and clean.
 	s.must(t, append(append([]string{"run", "-d", "--progress", "none", "--name", vm, "--network", "none", "--cap-drop", "ALL", "-v", s.name("work") + ":/work"}, s.labels("vm")...), imageTag(), "sleep", "600")...)

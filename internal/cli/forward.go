@@ -8,7 +8,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os"
 	"os/exec"
 	"syscall"
 	"time"
@@ -33,68 +32,10 @@ func forward(l net.Listener, path string) {
 var (
 	watchInterval = 3 * time.Second
 	redirectLimit = 30 * time.Second // for a browser that never asks
-	editorAnswer  = 5 * time.Second
 )
 
-var errVMStopped = errors.New("the VM stopped on its own")
-
-func stopped(vm resource, err error) bool {
-	return err == missing || err == nil && vm.Status.State == "stopped"
-}
-
-// askEditor returns nil when the editor answers. bridge.js closes the connection without an answer when nobody listens behind it.
-func (s session) askEditor(ctx context.Context) error {
-	client := http.Client{Timeout: editorAnswer, Transport: &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return new(net.Dialer).DialContext(ctx, "unix", s.sockets()+"/web.sock")
-	}}}
-	req, _ := http.NewRequestWithContext(ctx, "GET", "http://editor/", nil)
-	resp, err := client.Do(req)
-	if err == nil {
-		resp.Body.Close()
-	}
-	return err
-}
-
-// whyEnded finds the reason when the command of the editor ended with failure. The status alone proves nothing: it is 137
-// for a killed editor, a killed VM and a killed command on the Mac. It returns nil when the editor may still work, because the
-// end of the session deletes the VM with unsaved changes.
-func (s session) whyEnded(ctx context.Context, failure error) error {
-	quiet := s
-	quiet.out = newScreen(io.Discard)
-	proven := true
-	// One lost connection proves nothing, and the list can show the end of a VM a moment after its processes are gone.
-	for range 10 {
-		silence := s.askEditor(ctx)
-		if silence == nil {
-			return nil
-		}
-		vm, err := quiet.find(ctx, "vm")
-		if stopped(vm, err) {
-			return errVMStopped
-		}
-		if err != nil || !errors.Is(silence, io.EOF) && !errors.Is(silence, syscall.ECONNRESET) {
-			proven = false
-		}
-		if ctx.Err() != nil || os.IsTimeout(silence) {
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-time.After(100 * time.Millisecond):
-		}
-	}
-	if !proven {
-		return nil
-	}
-	if failure == nil {
-		return errors.New("the editor stopped on its own")
-	}
-	return fmt.Errorf("the editor stopped on its own: %w", failure)
-}
-
-// watch returns when a list proves that the VM ended. The end of the command of the editor is noticed earlier, but this
-// command can also fail alone, and then only the list is left.
+// watch returns when a list proves that the VM ended. The log cannot tell, because its command can also fail
+// alone. bridge.js ends the VM when the editor ends.
 func (s session) watch(ctx context.Context) error {
 	quiet := s
 	quiet.out = newScreen(io.Discard)
@@ -106,8 +47,8 @@ func (s session) watch(ctx context.Context) error {
 		case <-time.After(watchInterval):
 		}
 		vm, err := quiet.find(ctx, "vm")
-		if stopped(vm, err) {
-			return errVMStopped
+		if err == missing || err == nil && vm.Status.State == "stopped" {
+			return errors.New("the VM stopped on its own")
 		}
 		if err != nil && ctx.Err() == nil && !warned {
 			warned = true

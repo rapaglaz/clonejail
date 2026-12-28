@@ -69,10 +69,10 @@ of the installed Apple container and the local image. CI runs only the first gro
 | `update` without consent or with a failed build | The current image stays | `TestUpdate` |
 | `doctor` without the command, service or image | A hint, status 1 and no command that changes something | `TestDoctor` |
 | VM output with control characters, an imitated question, the complete token in a line or an endless line | Filter, prefix, token replaced, limit, no wrapping in the terminal | `TestVMLog`, `TestScreen`, `TestLogOfSession` |
-| The terminal is stopped, for example with Ctrl+S | The editor continues. Up to 1000 lines of its log wait, the others are skipped and counted. The end of the session waits one second at most, then the rest of the log is counted as skipped. The removal of the VM does not wait, and its messages come afterwards | `TestStoppedTerminal`, `TestSkippedAfterCommand`, `TestEndWithStoppedTerminal`, `TestBacklog` |
+| The terminal is stopped, for example with Ctrl+S | The log waits in a file of the VM, so the editor continues | `TestAppleSession` |
 | Code in the editor VM closes `/work` for other users | `open` works again, because the main process does not start in `/work` | `TestSession`, `TestAppleSession` |
-| The editor or the VM ends on its own | The session ends and names the right reason, the code is kept | `TestEditorStops` |
-| The command that shows the log of the editor fails, but the editor still answers, or it is not clear | A warning, the session continues. The editor is then asked every 3 seconds, and only several requests without an answer in a row are its end and the end of the session | `TestEditorStops` |
+| The editor ends on its own | The VM ends with it, and so does the session. The code is kept | `TestAppleSession` |
+| The command that shows the log of the editor fails | A warning, the session continues | `TestLogOfSession`, `TestAppleSession` |
 | The probe has not passed | The editor server does not start | `TestSession`, `TestFailures` |
 | Hostile code fills the disk of the Mac from the editor VM | The main process has its own user, `/tmp` and the home directory have a size limit, and the kernel is silent | `TestSession`, `TestAppleSession` |
 | The VM ends on its own | Close the ports, keep the code. If `open` hangs, this can take about 30 seconds longer | `TestVMStops` |
@@ -108,8 +108,9 @@ As `node`, it looks for writable files and directories: only `/work`, `/tmp`, th
 are allowed, and the first four must have their own size limit. Small writes to other places of the root disk must fail, and so must
 mounting it again. A text that is written to all open outputs in the VM must reach the terminal, but not the log that
 Apple container saves on the Mac.
-When only the command on the Mac is killed, the session must continue and the editor must answer, also after 1 MB of log. A later end of the editor must end the session. When the editor or the VM ends, the session must
-end with this reason. After SIGKILL and `clean`, no command of the editor may be left.
+While the terminal is stopped, the editor must answer, and the last line of the log must appear afterwards.
+When only the command that shows the log is killed, the session must continue and the editor must answer. When the editor ends,
+the VM and the session must end. After SIGKILL and `clean`, no command that shows the log may be left.
 An access error during the check of a path must give an inconclusive result of the probe.
 The server must read `image/settings.json`, know its theme and the extension with the shortcuts, and answer a German
 browser in English when the cookie is set.

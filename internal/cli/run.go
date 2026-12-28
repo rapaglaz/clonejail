@@ -21,14 +21,11 @@ import (
 
 const scripts = "/opt/clonejail/"
 
+// start.sh writes to it. The home directory of the editor VM has a size limit.
+const editorLog = "/home/node/.clonejail.log"
+
 // The first start can download about 700 MB, mostly for the kernel.
 const startLimit = 20 * time.Minute
-
-// The command of the editor runs as long as the session, so this is longer than any session.
-const editorLimit = 365 * 24 * time.Hour
-
-// ended is the reason why a session ends without a signal.
-type ended struct{ error }
 
 // Tests shorten them.
 var (
@@ -311,12 +308,7 @@ func (s session) start(stop stops) error {
 
 // edit runs the VM without a network. From here only the answer "y" deletes the code.
 func (s session) edit(stop stops) error {
-	// Nothing may wait for the terminal while the VM runs, because a stopped one would keep the VM.
-	queue := newBacklog(s.out)
-	running := s
-	running.out = &screen{w: queue, tty: s.out.tty, color: s.out.color}
-	err := running.runVM(stop.first, queue)
-	lost := queue.finish()
+	err := s.runVM(stop.first)
 	if err != nil && stop.first.Err() != nil {
 		err = context.Cause(stop.first)
 	}
@@ -324,9 +316,6 @@ func (s session) edit(stop stops) error {
 	if stop.byCtrlC() && s.interactive() {
 		// The terminal writes ^C without the end of the line, also for a second one during the removal.
 		fmt.Fprintln(s.out)
-	}
-	if lost > 0 {
-		s.out.warn(skippedLines, lost)
 	}
 	if failed != nil {
 		return errors.Join(err, failed)
@@ -345,7 +334,7 @@ func (s session) edit(stop stops) error {
 	return err
 }
 
-func (s session) runVM(ctx context.Context, queue *backlog) error {
+func (s session) runVM(ctx context.Context) error {
 	dir := s.sockets()
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		return err
@@ -368,35 +357,22 @@ func (s session) runVM(ctx context.Context, queue *backlog) error {
 		return errors.Join(errors.New("isolation check failed"), err)
 	}
 	s.out.done("Isolation checked")
-	ctx, stop := context.WithCancelCause(ctx)
-	silent := make(chan struct{})
+	// Apple container saves the output of the main process on the Mac without a limit, so start.sh writes to a file in the VM.
+	// A stopped terminal then holds only the command that shows this file, and not the editor.
+	if err := s.container(ctx, time.Minute, io.Discard, "exec", "-d", "--user", "node", "-e", "CLONEJAIL_TOKEN", s.name("vm"), scripts+"start.sh", "repo"); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	followed := make(chan struct{})
 	// The log must be silent before a question appears.
-	defer func() { stop(nil); <-silent }()
+	defer func() { cancel(); <-followed }()
 	go func() {
-		defer close(silent)
-		// Apple container saves only the output of the main process on the Mac. This one comes directly to the terminal.
-		failure := s.container(ctx, editorLimit, &vmLog{out: s.out, token: s.token, queue: queue}, "exec", "--user", "node", "-e", "CLONEJAIL_TOKEN", s.name("vm"), scripts+"start.sh", "repo")
-		// The command can also fail alone. Then the end of the session would delete a VM with unsaved changes.
-		reason := s.whyEnded(ctx, failure)
-		if reason == nil && ctx.Err() == nil {
-			s.out.warn("The log of the editor ended, the session continues.")
-		}
-		// Without the command, only the editor itself can show its end. The status of the command says nothing about it.
-		for reason == nil && ctx.Err() == nil {
-			select {
-			case <-ctx.Done():
-			case <-time.After(watchInterval):
-				reason = s.whyEnded(ctx, nil)
-			}
-		}
-		if reason != nil {
-			stop(ended{reason})
+		defer close(followed)
+		// The file may not exist yet.
+		_ = s.container(ctx, 24*time.Hour, &vmLog{out: s.out, token: s.token}, "exec", "--user", "node", s.name("vm"), "sh", "-c", ": >>"+editorLog+"; exec tail -n +1 -f "+editorLog)
+		if ctx.Err() == nil {
+			s.out.warn("The log of the editor ended, the session continues while the VM runs.")
 		}
 	}()
-	err := s.serve(ctx)
-	var reason ended
-	if errors.As(context.Cause(ctx), &reason) {
-		return reason.error
-	}
-	return err
+	return s.serve(ctx)
 }
