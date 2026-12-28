@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -28,7 +29,7 @@ type session struct {
 
 const (
 	short = 10 * time.Second
-	// for a command that does not stop and for a pipe that stays open
+	// for a command that does not stop and for another process that keeps its output open
 	outputDelay = time.Second
 	// longer than outputDelay, so that only a stopped terminal reaches it
 	logLimit = 2 * time.Second
@@ -56,15 +57,16 @@ func (s session) container(session context.Context, limit time.Duration, out io.
 	if err != nil {
 		return err
 	}
+	err = cmd.Run()
 	// The limit is only for the command. Its output can wait longer, because a stopped terminal says nothing about the result.
-	err = errors.Join(cmd.Run(), ctx.Err())
-	return output.wait(session, err, log)
+	return output.wait(session, errors.Join(err, ctx.Err()), ctx.Err() != nil, log)
 }
 
-// output is what a command wrote and the terminal has not shown yet. os/exec could copy it too, but it gives up one second
-// after the end of the command, also when that was successful. Then a stopped terminal looks like a failed download.
+// output copies what a command writes. os/exec could do it too, but it gives up one second after the end of the command, also
+// when that was successful. Then a stopped terminal looks like a failed download.
 type output struct {
 	readers, writers []*os.File
+	ended            atomic.Bool // the command, not the output
 	copied           chan struct{}
 }
 
@@ -77,7 +79,7 @@ func copyTo(cmd *exec.Cmd, stdout, stderr io.Writer) (*output, error) {
 			return nil, err
 		}
 		o.readers, o.writers = append(o.readers, r), append(o.writers, w)
-		copies.Go(func() { io.Copy(to, r) })
+		copies.Go(func() { o.copy(to, r) })
 		return w, nil
 	}
 	w, err := pipe(stdout)
@@ -89,12 +91,10 @@ func copyTo(cmd *exec.Cmd, stdout, stderr io.Writer) (*output, error) {
 	}
 	if err != nil {
 		closeAll(o.writers)
-		closeAll(o.readers)
 		return nil, err
 	}
 	go func() {
 		copies.Wait()
-		closeAll(o.readers)
 		close(o.copied)
 	}()
 	return o, nil
@@ -106,33 +106,50 @@ func closeAll(files []*os.File) {
 	}
 }
 
-// wait follows the end of the command. After a success the whole output is worth waiting for, until the session ends. After a failure
-// or an interruption the removal of the VM is more important, for example when the terminal is stopped with Ctrl+S.
-func (o *output) wait(session context.Context, err error, log *vmLog) error {
-	closeAll(o.writers)
-	if err == nil {
-		select {
-		case <-o.copied:
-		case <-session.Done():
-			err = session.Err()
+// copy has a limit for each read after the end of the command, because another process can still hold the pipe. The time in
+// which a stopped terminal blocks a write does not count, so nothing of the output is lost.
+func (o *output) copy(to io.Writer, r *os.File) {
+	defer r.Close()
+	for buf := make([]byte, 32<<10); ; {
+		if o.ended.Load() {
+			r.SetReadDeadline(time.Now().Add(outputDelay))
+		}
+		n, err := r.Read(buf)
+		if n > 0 {
+			to.Write(buf[:n])
+		}
+		if err != nil {
+			return
 		}
 	}
-	if err != nil {
-		// Another process can still hold the pipe.
-		defer time.AfterFunc(outputDelay, func() { closeAll(o.readers) }).Stop()
-		if log == nil {
-			<-o.copied
-			return err
+}
+
+// wait follows the end of the command. The output has the reason of a failure, so it is worth waiting for. Only after an
+// interruption or at the limit the removal of the VM is more important, for example when the terminal is stopped with Ctrl+S.
+func (o *output) wait(session context.Context, err error, interrupted bool, log *vmLog) error {
+	o.ended.Store(true)
+	closeAll(o.writers)
+	for _, r := range o.readers {
+		r.SetReadDeadline(time.Now().Add(outputDelay)) // for a read that has already begun
+	}
+	if log == nil {
+		<-o.copied
+	} else {
+		if !interrupted {
+			select {
+			case <-o.copied:
+			case <-session.Done():
+			}
 		}
 		select {
 		case <-o.copied:
+			log.close()
 		case <-time.After(logLimit):
 			log.silent.Store(true)
-			return err
 		}
 	}
-	if log != nil {
-		log.close()
+	if err == nil {
+		err = session.Err()
 	}
 	return err
 }

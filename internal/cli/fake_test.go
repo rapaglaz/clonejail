@@ -127,6 +127,15 @@ func fake(dir string, args []string) int {
 		}
 		write("ended", stage)
 	}
+	if fault == "helper" {
+		// Like a process in the background that inherits the output and stays longer than the command.
+		helper := exec.Command("/bin/sleep", "60")
+		helper.Stdout, helper.Stderr = os.Stdout, os.Stderr
+		if err := helper.Start(); err != nil {
+			panic(err)
+		}
+		write(fmt.Sprintf("pid-%d", helper.Process.Pid), "")
+	}
 	last := args[len(args)-1]
 	if filepath.Base(os.Args[0]) == "open" {
 		write("opened", last)
@@ -246,6 +255,11 @@ func fake(dir string, args []string) int {
 		pause(role)
 		flood(role)
 		short(role)
+		if fault == "short-fetch-fails" && role == "fetch" {
+			short("fetch-fails")
+			fmt.Fprintln(os.Stderr, "fatal: the reason")
+			return 1
+		}
 	case call == "volume list --format json" || call == "list --all --format json":
 		if read("probed") != "" || read("list-fault") != "" {
 			switch fault {

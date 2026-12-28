@@ -385,6 +385,57 @@ func TestEndInStoppedTerminal(t *testing.T) {
 	}
 }
 
+// The reason of a failure is in the output, so it must appear when the terminal continues.
+func TestFailureInStoppedTerminal(t *testing.T) {
+	f := setup(t, "short-fetch-fails")
+	c := f.console(t, sample, "--port", freePort(t))
+	f.wait(t, "waiting")
+	c.onlyCtrlQ(t)
+	c.press(t, "\x13")
+	time.Sleep(100 * time.Millisecond)
+	write(f.dir+"/stopped-terminal", "yes")
+	f.wait(t, "ended")
+	time.Sleep(logLimit + 2*time.Second)
+	if strings.Contains(c.String(), "the reason") {
+		t.Fatal("control: the log did not block")
+	}
+	c.press(t, "\x11")
+	if status := c.end(t); status != 1 {
+		t.Fatal(status, c)
+	}
+	_, after, found := strings.Cut(c.String(), "fatal: the reason")
+	if lines := strings.Count(c.String(), "short x"); lines != shortLines || !found || !strings.Contains(after, "download not finished") {
+		t.Errorf("%d of %d lines, reason before the result: %v", lines, shortLines, found)
+	}
+	f.left(t)
+}
+
+// Its result must not wait for a process that only inherited the output.
+func TestHelperProcess(t *testing.T) {
+	for _, name := range []string{"command", "log of a VM"} {
+		t.Run(name, func(t *testing.T) {
+			setup(t, "helper")
+			var text strings.Builder
+			var out io.Writer = &text
+			s := session{out: newScreen(io.Discard)}
+			if name != "command" {
+				out = &vmLog{out: newScreen(&text)}
+			}
+			// The limit is only for a failed test. The program has none after a successful command.
+			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+			defer cancel()
+			started := time.Now()
+			err := s.container(ctx, short, out, "system", "status", "--format", "json")
+			if took := time.Since(started); err != nil || took > 5*time.Second {
+				t.Fatalf("%v after %s", err, took)
+			}
+			if !strings.Contains(text.String(), `{"status":"running"}`) {
+				t.Fatalf("output %q", text.String())
+			}
+		})
+	}
+}
+
 func TestNoQuestionWithoutProof(t *testing.T) {
 	f := setup(t, "")
 	c := f.working(t, sample, "--port", freePort(t))
