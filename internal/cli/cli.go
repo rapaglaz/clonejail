@@ -11,6 +11,8 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+
+	"github.com/rapaglaz/clonejail/completions"
 )
 
 const usage = `Open a Git repository in a disposable VM, with VS Code in the browser.
@@ -27,6 +29,7 @@ Sessions
 Setup
   doctor                    Check the setup, change nothing
   update                    Build the image again
+  completion <shell>        Print the completion for bash, zsh or fish
   help | version            Show this help or the version
 
 Options for <https-url> and open
@@ -138,6 +141,14 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		if !validName.MatchString(target) && (command != "purge" || target != allSessions) {
 			return misuse(stderr, "Invalid name", target)
 		}
+	case "completion":
+		if len(rest) == 0 {
+			return misuse(stderr, "Missing shell after", command)
+		}
+		target, rest = rest[0], rest[1:]
+		if _, ok := completions.Script(target); !ok {
+			return misuse(stderr, "Invalid shell", target)
+		}
 	default:
 		repo, number := source(command)
 		// Before validURL, because a link to a comment has a fragment and needs the same hint.
@@ -183,6 +194,10 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			version = info.Main.Version
 		}
 		fmt.Fprintln(stdout, "clonejail", version)
+		return 0
+	case "completion":
+		script, _ := completions.Script(target)
+		fmt.Fprint(stdout, script)
 		return 0
 	}
 

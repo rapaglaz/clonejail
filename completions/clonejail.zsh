@@ -1,5 +1,5 @@
 #compdef clonejail
-# Zsh completion for clonejail, installed by "mise run install"
+# Zsh completion for clonejail, printed by "clonejail completion zsh"
 
 # Offers the sessions with one of the given states. It always asks the installed program: running the typed path
 # would execute a file of the current directory before Enter.
@@ -35,6 +35,7 @@ _clonejail_commands() {
       'purge:Delete one session or all of them with the code'
       'update:Build the image again'
       'doctor:Check the setup, change nothing'
+      'completion:Print the completion of a shell'
       'help:Show the help'
       'version:Show the version'
     )
@@ -86,6 +87,11 @@ _clonejail() {
         _arguments '1:command: ' '(--all)2:session: _clonejail_sessions saved interrupted incomplete' '(2)--all[Delete all sessions with their code]'
       fi
       ;;
+    completion)
+      if (( CURRENT == 3 && ! used )); then
+        _arguments '1:command: ' '2:shell:(bash fish zsh)'
+      fi
+      ;;
     https://*)
       if (( count <= 1 )); then
         _arguments $options '1:URL: '
@@ -94,4 +100,9 @@ _clonejail() {
   esac
 }
 
-_clonejail "$@"
+# As a file in fpath, this is the body of the function that zsh loads at the first Tab. With eval it only registers itself.
+if [[ $funcstack[1] == _clonejail ]]; then
+  _clonejail "$@"
+else
+  compdef _clonejail clonejail
+fi

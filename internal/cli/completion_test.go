@@ -3,9 +3,30 @@ package cli
 import (
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/rapaglaz/clonejail/completions"
 )
+
+const shells = "bash fish zsh"
+
+// The shells ask for the script at every start, so it must not need Apple container, a home directory or a terminal.
+func TestCompletion(t *testing.T) {
+	t.Setenv("HOME", "")
+	t.Setenv("PATH", "")
+	t.Setenv(browserVariable, "unknown")
+	for _, name := range strings.Fields(shells) {
+		want := read("../../completions/clonejail." + name)
+		if status, stdout, stderr := run("completion", name); status != 0 || want == "" || stdout != want || stderr != "" {
+			t.Errorf("%s: status %d, stdout %q, stderr %q", name, status, stdout, stderr)
+		}
+	}
+	if _, ok := completions.Script("fish/../fish"); ok {
+		t.Error("found a script for a path")
+	}
+}
 
 const listed = `#!/bin/sh
 [ "$*" = list ] || exit 1
@@ -53,12 +74,12 @@ func TestZshCompletion(t *testing.T) {
 	const file = "../../completions/clonejail.zsh"
 	shell(t, "zsh", "-n", file)
 	// Only the functions of the completion system are replaced.
-	const stub = `_arguments() { return 0 }; _message() { print none }; _describe() { print -l -- ${(P)argv[-1]} }; source "$1"; shift; _clonejail_sessions "$@"`
+	const stub = `compdef() { }; _arguments() { return 0 }; _message() { print none }; _describe() { print -l -- ${(P)argv[-1]} }; source "$1"; shift; _clonejail_sessions "$@"`
 	offered(t, shell(t, "zsh", "-fc", stub, "zsh", file, "saved", "interrupted"), "done-aaaa", "left-bbbb")
 	offered(t, shell(t, "zsh", "-fc", stub, "zsh", file, "saved", "interrupted", "incomplete"), "done-aaaa", "left-bbbb", "half-cccc")
 
 	// The words before the cursor. The last word is empty, as after a space.
-	const options = `_arguments() { print -r -- "words: $words[1,CURRENT-1]"; print -l -- "$@" }; words=(clonejail ${=2} ""); CURRENT=$#words; source "$1"`
+	const options = `_arguments() { print -r -- "words: $words[1,CURRENT-1]"; print -l -- "$@" }; words=(clonejail ${=2} ""); CURRENT=$#words; compdef() { }; source "$1"; _clonejail`
 	for _, test := range []struct{ line, words, options, next string }{
 		{"", "", "--port --browser --no-install", "_clonejail_commands"},
 		{"--browser firefox", "", "--port --no-install", "_clonejail_commands"},
@@ -94,12 +115,12 @@ func TestZshCompletion(t *testing.T) {
 		}
 	}
 	// The program refuses options for these commands and after a surplus word
-	for _, line := range []string{"list", "--port 3000 purge", "--browser firefox list", "list --browser", "--version", sample + " y", "open x y", "open x y --browser", "--no-install open", "open --no-install", "open x --no-install", "--no-install purge"} {
+	for _, line := range []string{"list", "--port 3000 purge", "--browser firefox list", "list --browser", "--version", sample + " y", "open x y", "open x y --browser", "--no-install open", "completion zsh x", "--port 3000 completion", "completion --browser", "open --no-install", "open x --no-install", "--no-install purge"} {
 		if out := shell(t, "zsh", "-fc", options, "zsh", file, line); out != "" {
 			t.Errorf("%s: %q", line, out)
 		}
 	}
-	const commands = `_arguments() { _clonejail_commands }; _describe() { print -l -- ${(P)argv[-1]} }; words=(clonejail ${=2} ""); CURRENT=$#words; source "$1"`
+	const commands = `_arguments() { _clonejail_commands }; _describe() { print -l -- ${(P)argv[-1]} }; words=(clonejail ${=2} ""); CURRENT=$#words; compdef() { }; source "$1"; _clonejail`
 	for line, want := range map[string]bool{"": true, "--port 3000": false} {
 		if out := shell(t, "zsh", "-fc", commands, "zsh", file, line); !strings.Contains(out, "open:") || strings.Contains(out, "list:") != want || strings.Contains(out, "purge:") != want {
 			t.Errorf("%q: %q", line, out)
@@ -107,6 +128,18 @@ func TestZshCompletion(t *testing.T) {
 	}
 	if out := shell(t, "zsh", "-fc", "_message() { print -r -- $1 }; "+commands, "zsh", file, "--no-install"); out != "URL\n" {
 		t.Errorf("commands after --no-install: %q", out)
+	}
+	if out := shell(t, "zsh", "-fc", options, "zsh", file, "completion"); !strings.Contains(out, "\n2:shell:("+shells+")\n") {
+		t.Errorf("shells: %q", out)
+	}
+	// The two ways of the documentation: eval in .zshrc, and a file in fpath that zsh loads at the first Tab
+	if out := shell(t, "zsh", "-fc", `autoload -Uz compinit; compinit -u -D; eval "$(<$1)"; print -r -- $_comps[clonejail]`, "zsh", file); out != "_clonejail\n" {
+		t.Errorf("eval: %q", out)
+	}
+	const autoload = `cp "$1" "$HOME/_clonejail"; fpath=("$HOME" $fpath); autoload -Uz compinit; compinit -u -D; print -r -- $_comps[clonejail]
+		_arguments() { print -r -- called }; words=(clonejail ""); CURRENT=2; _clonejail; _clonejail`
+	if out := shell(t, "zsh", "-fc", autoload, "zsh", file); out != "_clonejail\ncalled\ncalled\n" {
+		t.Errorf("autoload: %q", out)
 	}
 }
 
@@ -119,8 +152,66 @@ func browserNames() string {
 }
 
 func TestFishCompletion(t *testing.T) {
-	complete := func(line string) string {
+	testCompletion(t, func(t *testing.T, line string) string {
 		return shell(t, "fish", "--no-config", "-c", `source ../../completions/clonejail.fish; complete -C $argv[1]`, line)
+	})
+}
+
+// The bash of macOS is the oldest one that must work. A newer one in PATH is tested too.
+func TestBashCompletion(t *testing.T) {
+	for _, bash := range []string{"/bin/bash", "bash"} {
+		t.Run(strings.ReplaceAll(bash, "/", "_"), func(t *testing.T) {
+			const file = "../../completions/clonejail.bash"
+			const complete = `eval "$(<"$1")"; COMP_LINE=$2; COMP_POINT=${3:-${#2}}; _clonejail; ((${#COMPREPLY[@]} == 0)) || printf '%s\n' "${COMPREPLY[@]}"`
+			testCompletion(t, func(t *testing.T, line string) string {
+				return shell(t, bash, "--norc", "-c", complete, "bash", file, line)
+			})
+			if out := shell(t, bash, "--norc", "-c", `eval "$(<"$1")"; complete -p clonejail`, "bash", file); out != "complete -F _clonejail clonejail\n" {
+				t.Errorf("not registered: %q", out)
+			}
+			if out := shell(t, bash, "--norc", "-c", complete, "bash", file, "clonejail pur done-aaaa", "13"); out != "purge\n" {
+				t.Errorf("cursor in the line: %q", out)
+			}
+			if out := shell(t, bash, "--norc", "--posix", "-c", complete, "bash", file, "clonejail open d"); out != "done-aaaa\n" {
+				t.Errorf("POSIX mode: %q", out)
+			}
+			files := t.TempDir()
+			write(files+"/some file", "")
+			if err := os.Mkdir(files+"/sub", 0o700); err != nil {
+				t.Fatal(err)
+			}
+			for line, want := range map[string]string{
+				"clonejail completion fish > " + files + "/so": files + "/some\\ file\n",
+				"clonejail list >" + files + "/su":             files + "/sub/\n",
+				"clonejail list 2>> " + files + "/su":          files + "/sub/\n",
+				"clonejail completion fish > " + files + "/x ": "",
+				"clonejail list 2>/dev/null ":                  "",
+				"clonejail 2>/dev/null open > out d":           "done-aaaa\n",
+			} {
+				if out := shell(t, bash, "--norc", "-c", complete, "bash", file, line); out != want {
+					t.Errorf("%s: got %q, want %q", line, out, want)
+				}
+			}
+			// The options of the user must not change the result
+			if out := shell(t, bash, "--norc", "-uc", "IFS=:; "+complete, "bash", file, "clonejail open d"); out != "done-aaaa\n" {
+				t.Errorf("set -u and IFS: %q", out)
+			}
+		})
+	}
+}
+
+// The cases that fish and bash share. Complete returns one offer in each line, a description can follow after a tab.
+func testCompletion(t *testing.T, run func(t *testing.T, line string) string) {
+	t.Helper()
+	complete := func(line string) string { return run(t, line) }
+	words := func(line string) string {
+		var got []string
+		for _, line := range strings.Split(strings.TrimSpace(complete(line)), "\n") {
+			word, _, _ := strings.Cut(line, "\t")
+			got = append(got, word)
+		}
+		slices.Sort(got)
+		return strings.Join(got, " ")
 	}
 	offered(t, complete("clonejail open "), "done-aaaa", "left-bbbb")
 	offered(t, complete("clonejail purge "), "done-aaaa", "left-bbbb", "half-cccc")
@@ -151,16 +242,11 @@ func TestFishCompletion(t *testing.T) {
 			{" --port 3000 --browser=fi", "", ""},
 			{" --browser firefox --browser ", "", ""},
 		} {
-			var got []string
-			for _, line := range strings.Split(strings.TrimSpace(complete(start+test.typed)), "\n") {
-				word, _, _ := strings.Cut(line, "\t")
-				got = append(got, word)
-			}
 			want := test.download
 			if strings.Contains(start, "open") {
 				want = test.open
 			}
-			if strings.Join(got, " ") != want {
+			if got := words(start + test.typed); got != want {
 				t.Errorf("%s%s: got %q, want %q", start, test.typed, got, want)
 			}
 		}
@@ -168,25 +254,20 @@ func TestFishCompletion(t *testing.T) {
 	for line, want := range map[string]string{
 		"clonejail --no-install --": "--browser --port", "clonejail https://example.com/o/x --no-install --port 3000 --": "--browser",
 		"clonejail --no-install https://example.com/o/x --browser ": browserNames(), "clonejail --no-install ": "",
+		"clonejail ":             "clean completion doctor help list open purge update version",
+		"clonejail --port 3000 ": "open", "clonejail completion ": shells, "clonejail completion z": "zsh", "clonejail open do": "done-aaaa",
 	} {
-		var got []string
-		for _, line := range strings.Split(strings.TrimSpace(complete(line)), "\n") {
-			word, _, _ := strings.Cut(line, "\t")
-			got = append(got, word)
-		}
-		if strings.Join(got, " ") != want {
+		if got := words(line); got != want {
 			t.Errorf("%s: got %q, want %q", line, got, want)
 		}
 	}
 	offered(t, complete("clonejail --port 3000 open --browser firefox "), "done-aaaa", "left-bbbb")
 	offered(t, complete("clonejail --port 3000 open done-aaaa "))
 	// The program refuses options for the other commands and after a surplus word
-	if out := complete("clonejail --port 3000 "); !strings.HasPrefix(out, "open\t") || strings.Count(out, "\n") != 1 {
-		t.Errorf("%q", out)
-	}
 	for _, line := range []string{"clonejail purge done-aaaa --", "clonejail list --", "clonejail list --browser ", "clonejail --port 3000 purge ", "clonejail --version --",
 		"clonejail https://example.com/o/x y --", "clonejail open x y --", "clonejail open x y --browser ",
-		"clonejail --no-install open ", "clonejail open x --no-install --", "clonejail --no-install purge "} {
+		"clonejail --no-install open ", "clonejail open x --no-install --", "clonejail --no-install purge ",
+		"clonejail completion bash ", "clonejail completion --", "clonejail --port 3000 completion ", "clonejail completion --browser "} {
 		if out := complete(line); out != "" {
 			t.Errorf("%s: %q", line, out)
 		}
