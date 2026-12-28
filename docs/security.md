@@ -16,6 +16,8 @@ the local image, the tools in it and other processes of your account.
 - The second VM runs with `--network none` and `--cap-drop ALL`. The editor and all commands in it run as `node`, and only the
   main process, which forwards the connections, as the user `bridge`. Only the session volume is mounted.
   No Mac directory, SSH agent or host credentials are passed into the VM.
+  The kernel of this VM allows no user namespaces, so `node` cannot become root in a new one. Programs that need them,
+  for example the sandbox of Chromium, do not work there.
 - In this VM `node` can write only to `/work` (20 GB), `/tmp` and the home directory (1 GB each, in the memory of the VM)
   and `/dev/shm` (64 MB). The root disk has no limit, so nothing on it is writable for `node`, and the image has no setuid programs.
   The main process does not belong to `node`, because its output ends in a file on the Mac that has no limit. The editor

@@ -367,8 +367,9 @@ func (s session) runVM(ctx context.Context) error {
 	// It cannot be read-only, because Apple container reaches the sockets only there. So they belong to another user.
 	// loglevel: messages of the kernel would go to a file on the Mac that has no limit.
 	// workdir: code in the VM can close /work for bridge, and the VM would not start again.
+	// max_user_namespaces: as root of a new namespace, node would reach much more code of the VM kernel.
 	if err := s.launch(ctx, "vm", 2*time.Minute, io.Discard, "-d", "--init", "--network", "none", "-c", "4", "--user", "bridge", "--workdir", "/",
-		"--tmpfs", "/tmp:size=1g", "--tmpfs", "/home/node:size=1g", "--kernel-arg", "loglevel=0",
+		"--tmpfs", "/tmp:size=1g", "--tmpfs", "/home/node:size=1g", "--kernel-arg", "loglevel=0", "--kernel-arg", "sysctl.user.max_user_namespaces=0",
 		"--publish-socket", dir+"/web.sock:/run/clonejail/web.sock", "--publish-socket", dir+"/app.sock:/run/clonejail/app.sock",
 		imageTag(), "node", scripts+"bridge.js", "/run/clonejail/web.sock", "/home/node/.run/editor.sock", "/run/clonejail/app.sock", "127.0.0.1:"+s.port); err != nil {
 		return err
