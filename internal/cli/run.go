@@ -213,12 +213,13 @@ func (s session) build(ctx context.Context, options ...string) error {
 		cleanup = []string{"stop"}
 	}
 	var left error
+	lost := false
 	if len(cleanup) == 1 && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
 		// A builder that is still starting is "stopped" in the list too. Then "builder stop" reports success and leaves its VM, so
 		// only a running one can be kept.
 		now, unknown := s.resources(context.Background(), false)
 		if left = unknown; unknown == nil && now["buildkit"].Status.State != "running" {
-			cleanup = []string{"stop", "delete"}
+			cleanup, lost = []string{"stop", "delete"}, true
 		}
 	}
 	if len(cleanup) > 0 {
@@ -228,6 +229,8 @@ func (s session) build(ctx context.Context, options ...string) error {
 		if left != nil {
 			// Not a result of the build: the tag can already point to the new image.
 			s.out.warn("The image builder could not be stopped or removed: %v", left)
+		} else if lost {
+			s.out.warn("The image builder was removed with its cache, because it was not running yet. The next build creates a new one.")
 		}
 	}
 	return err

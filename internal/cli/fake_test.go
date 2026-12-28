@@ -539,7 +539,8 @@ func TestInterruptedBuild(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			ended := make(chan error, 1)
-			go func() { ended <- session{out: newScreen(io.Discard)}.build(ctx) }()
+			var out strings.Builder
+			go func() { ended <- session{out: newScreen(&out)}.build(ctx) }()
 			f.wait(t, "waiting")
 			cancel()
 			if err := <-ended; !errors.Is(err, context.Canceled) {
@@ -549,6 +550,9 @@ func TestInterruptedBuild(t *testing.T) {
 			_, cleanup, _ := strings.Cut(build, "\n")
 			if cleanup = strings.ReplaceAll(cleanup, "list --all --format json\n", ""); cleanup != want {
 				t.Fatalf("cleanup %q", cleanup)
+			}
+			if strings.Contains(out.String(), "removed with its cache") != strings.Contains(want, "delete") {
+				t.Fatalf("message %q", out.String())
 			}
 		})
 	}
