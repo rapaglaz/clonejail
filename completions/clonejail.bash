@@ -84,7 +84,7 @@ _clonejail() {
         ((count <= 2 && ! no_install)) || return 0
         options=${options/ --no-install / }
         ;;
-    purge | completion)
+    purge | completion | completions)
         ((count == 1 && ! used)) || return 0
         options=''
         [[ $command != purge ]] || options=--all
@@ -106,7 +106,7 @@ _clonejail() {
         case $command in
         open | reopen) _clonejail_sessions saved interrupted ;;
         purge) _clonejail_sessions saved interrupted incomplete ;;
-        completion) offers=(bash zsh fish) ;;
+        completion | completions) offers=(bash zsh fish) ;;
         esac
     fi
 

@@ -29,7 +29,7 @@ Sessions
 Setup
   doctor                    Check the setup, change nothing
   update                    Build the image again
-  completion <shell>        Print the completion for bash, zsh or fish
+  completion <shell>        Show how to install the completion for bash, zsh or fish
   help | version            Show this help or the version
 
 Options for <https-url> and open
@@ -141,13 +141,16 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		if !validName.MatchString(target) && (command != "purge" || target != allSessions) {
 			return misuse(stderr, "Invalid name", target)
 		}
-	case "completion":
+	case "completion", "completions":
+		const known = "%s: %q\n  clonejail completion bash|zsh|fish\n"
 		if len(rest) == 0 {
-			return misuse(stderr, "Missing shell after", command)
+			fmt.Fprintf(stderr, known, "Missing shell after", command)
+			return 2
 		}
 		target, rest = rest[0], rest[1:]
 		if _, ok := completions.Script(target); !ok {
-			return misuse(stderr, "Invalid shell", target)
+			fmt.Fprintf(stderr, known, "Invalid shell", target)
+			return 2
 		}
 	default:
 		repo, number := source(command)
@@ -195,7 +198,12 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		fmt.Fprintln(stdout, "clonejail", version)
 		return 0
-	case "completion":
+	case "completion", "completions":
+		// Only a person looks at a terminal. A shell or a file gets the script.
+		if out := newScreen(stdout); out.tty {
+			completionSetup(out, target)
+			return 0
+		}
 		script, _ := completions.Script(target)
 		fmt.Fprint(stdout, script)
 		return 0
@@ -236,6 +244,18 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+func completionSetup(out *screen, shell string) {
+	file, line, note := completions.Setup(shell)
+	fmt.Fprintf(out, `Add this line to %s, after the lines that put clonejail into PATH:
+
+  %s
+
+%s
+Then open a new terminal.
+To see the script: clonejail completion %s | cat
+`, file, out.paint(cyan, line), note, shell)
 }
 
 func help(out *screen) string {

@@ -149,8 +149,9 @@ Output of programs that you start in the editor stays in the editor.
 
 ## Shell completions
 
-`clonejail completion bash|zsh|fish` prints the completion for one shell and changes nothing. Add the line of your shell to its
-configuration, after the lines that put `clonejail` into `PATH`, for example `mise activate`. It works in a new terminal:
+`clonejail completion bash|zsh|fish` shows the line below for one shell and changes nothing. In a pipe or a file it prints the
+completion itself. Add the line of your shell to its configuration, after the lines that put `clonejail` into `PATH`, for
+example `mise activate`. It works in a new terminal:
 
 ```sh
 # fish: ~/.config/fish/config.fish
