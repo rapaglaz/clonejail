@@ -46,6 +46,10 @@ func TestCompletionInTerminal(t *testing.T) {
 				t.Errorf("%s: no %q in %q", name, text, out)
 			}
 		}
+		// Only somebody with a checkout of this repository knows the tasks of mise
+		if strings.Contains(out, "mise") || strings.Contains(out, "\r\n\r\n\r\n") {
+			t.Errorf("%s: %q", name, out)
+		}
 		if script, _ := completions.Script(name); status != 0 || strings.Contains(out, strings.Split(script, "\n")[0]) || f.get("calls") != "" {
 			t.Errorf("%s: status %d, %q, calls %q", name, status, out, f.get("calls"))
 		}

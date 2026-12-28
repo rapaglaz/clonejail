@@ -253,8 +253,7 @@ func completionSetup(out *screen, shell string) {
 
   %s
 
-%s
-Then open a new terminal.
+%sThen open a new terminal.
 To see the script: clonejail completion %s | cat
 `, file, out.paint(cyan, line), note, shell)
 }
