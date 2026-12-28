@@ -170,6 +170,19 @@ func (c *console) press(t *testing.T, keys string) {
 	}
 }
 
+// onlyCtrlQ is "stty -ixany noflsh". By default each key continues a stopped terminal of macOS, and Ctrl+C does it even without ixany.
+func (c *console) onlyCtrlQ(t *testing.T) {
+	t.Helper()
+	var settings syscall.Termios
+	for _, request := range []uintptr{syscall.TIOCGETA, syscall.TIOCSETA} {
+		if _, _, errno := syscall.Syscall(syscall.SYS_IOCTL, c.master.Fd(), request, uintptr(unsafe.Pointer(&settings))); errno != 0 {
+			t.Fatal(errno)
+		}
+		settings.Iflag &^= syscall.IXANY
+		settings.Lflag |= syscall.NOFLSH
+	}
+}
+
 func (c *console) end(t *testing.T) int {
 	t.Helper()
 	c.cmd.Wait()
@@ -263,6 +276,73 @@ func TestEarlyAnswer(t *testing.T) {
 	c.press(t, "\n")
 	c.end(t)
 	f.left(t, "work")
+}
+
+// The log of the VM blocks in a stopped terminal, and so would the messages of the commands that remove the VM.
+func TestStoppedTerminal(t *testing.T) {
+	for _, test := range []struct {
+		stage  string
+		signal syscall.Signal // 0 means Ctrl+C
+		left   []string
+	}{
+		{stage: "editor", left: []string{"work"}},
+		{stage: "editor", signal: syscall.SIGTERM, left: []string{"work"}},
+		{stage: "probe", signal: syscall.SIGTERM, left: []string{"work"}},
+		{stage: "fetch", signal: syscall.SIGTERM},
+	} {
+		name := test.stage + " Ctrl+C"
+		if test.signal != 0 {
+			name = test.stage + " SIGTERM"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := setup(t, "flood-"+test.stage)
+			var c *console
+			if test.stage == "editor" {
+				c = f.working(t, sample, "--port", freePort(t))
+			} else {
+				c = f.console(t, sample, "--port", freePort(t))
+			}
+			f.wait(t, "waiting")
+			c.onlyCtrlQ(t)
+			c.press(t, "\x13")
+			time.Sleep(100 * time.Millisecond)
+			write(f.dir+"/stopped-terminal", "yes")
+			time.Sleep(2 * time.Second)
+			if f.get("flooded") != "" {
+				t.Fatal("control: the log did not block")
+			}
+			if test.signal != 0 {
+				c.cmd.Process.Signal(test.signal)
+			} else {
+				c.press(t, "\x03")
+			}
+			gone := func() bool {
+				found, _ := filepath.Glob(f.dir + "/*/clonejail-*")
+				return len(found) == len(test.left)
+			}
+			for deadline := time.Now().Add(15 * time.Second); !gone(); time.Sleep(20 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("nothing removed while the terminal is stopped\n" + f.get("calls"))
+				}
+			}
+			f.left(t, test.left...)
+			c.press(t, "\x11")
+			if test.signal == 0 {
+				c.expect(t, "[y/N] ")
+				// Lines after the question would need a moment to appear.
+				time.Sleep(300 * time.Millisecond)
+				c.press(t, "\n")
+			}
+			c.end(t)
+			_, after, removed := strings.Cut(c.String(), "a warning")
+			if !removed || strings.Contains(after, "flood") {
+				t.Fatalf("message of the removal shown: %v, log after it: %v", removed, strings.Contains(after, "flood"))
+			}
+			if test.stage != "fetch" && !strings.Contains(after, "VM deleted") {
+				t.Fatal("the result is missing")
+			}
+		})
+	}
 }
 
 func TestNoQuestionWithoutProof(t *testing.T) {

@@ -91,6 +91,22 @@ func fake(dir string, args []string) int {
 			hang()
 		}
 	}
+	// Writes more than all pipes on the way can hold, after the test has stopped the terminal.
+	flood := func(stage string) {
+		if fault != "flood-"+stage {
+			return
+		}
+		write(fmt.Sprintf("pid-%d", os.Getpid()), "")
+		write("waiting", stage)
+		for read("stopped-terminal") == "" {
+			time.Sleep(10 * time.Millisecond)
+		}
+		for range 10000 {
+			fmt.Println("flood " + strings.Repeat("x", 100))
+		}
+		write("flooded", stage)
+		hang()
+	}
 	last := args[len(args)-1]
 	if filepath.Base(os.Args[0]) == "open" {
 		write("opened", last)
@@ -208,6 +224,7 @@ func fake(dir string, args []string) int {
 			}
 		}
 		pause(role)
+		flood(role)
 	case call == "volume list --format json" || call == "list --all --format json":
 		if read("probed") != "" || read("list-fault") != "" {
 			switch fault {
@@ -224,7 +241,7 @@ func fake(dir string, args []string) int {
 				return 0
 			}
 		}
-		if fault == "list-warning" {
+		if fault == "list-warning" || read("stopped-terminal") != "" {
 			fmt.Fprintln(os.Stderr, "a warning")
 		}
 		kind := "containers"
@@ -258,10 +275,12 @@ func fake(dir string, args []string) int {
 		if fault == "logs" {
 			return 1
 		}
+		flood("editor")
 		hang() // also after the end of the VM, so that only the list can show it
 	case args[0] == "exec":
 		write("probed", "yes")
 		pause("probe")
+		flood("probe")
 		if read("token") != "" {
 			write("unexpected", "editor before the end of the probe")
 		}

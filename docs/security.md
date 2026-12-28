@@ -55,7 +55,9 @@ the local image, the tools in it and other processes of your account.
 - The firewall of the download VM cannot detect a redirect to the Mac from a public address. Do not create one with
   `container system dns create --localhost`.
 - After SIGKILL a process `container exec` can stay as long as the VM. `clonejail clean` removes the VM, and the process ends with it.
-- While the terminal is stopped, for example with Ctrl+S, clonejail cannot remove the VM, also after SIGTERM. Ctrl+Q continues it.
+- While the terminal is stopped, for example with Ctrl+S, a message of clonejail itself waits for Ctrl+Q. If it writes one before the end
+  of the session, for example a warning, it cannot remove the VM until then, also after SIGTERM. The log of the VM alone does not
+  keep the VM.
 - Unsaved changes in the browser are lost at Ctrl+C. Save the files first.
 - An `unknown` session keeps its code, but `open` refuses it. What happens with it is your decision.
 - Avoid concurrent image builds because they share the Apple builder. clonejail never deletes an old image. After
