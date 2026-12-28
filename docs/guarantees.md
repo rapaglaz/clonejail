@@ -9,6 +9,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 | --- | --- | --- |
 | Unsupported option, engine, URL with credentials, invalid port or browser, an option without a value or given twice | Refuse before calling the engine | `TestWrongArguments`, `TestArguments` |
 | A link to one commit, a range or a comment of a pull request, or with a query | Refuse before calling the engine and name the supported link. The session could show another revision | `TestPullRequest` |
+| A link to another page of GitHub, for example a branch, a file or an issue | Refuse before calling the engine and name the supported link | `TestGitHubPage` |
 | `--no-install` with a command that downloads nothing, for example `open` | Refuse before calling the engine | `TestWrongArguments` |
 | `--no-install` with a URL | The download gets the option | `TestNoInstall` |
 | The download takes too long | Delete it. The message names `--no-install`, unless it was used | `TestDownloadTimeout` |

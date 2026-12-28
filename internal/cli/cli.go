@@ -52,7 +52,10 @@ var (
 	validName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
 	// Every address below a pull request. It is only used to refuse those that pullRequest does not match.
-	pullLink = regexp.MustCompile(`^https://github\.com/[^/]+/[^/]+/pull(/|$)`)
+	pullLink = regexp.MustCompile(`^https://(www\.)?(?i:github\.com)/[^/]+/[^/]+/pull(/|$)`)
+	// GitHub has no groups, so every other depth is a page like a branch or an issue, and Git cannot clone it.
+	githubLink = regexp.MustCompile(`^https://(www\.)?(?i:github\.com)/`)
+	githubRepo = regexp.MustCompile(`^https://[^/]+/[^/]+/[^/]+/?$`)
 	// A whole pull request. Its tabs show the same code, but for one commit or a range the session would show another revision.
 	pullRequest = regexp.MustCompile(`^(https://github\.com/[^/]+/[^/]+)/pull/([1-9][0-9]{0,9})(/(files|changes|commits|checks))?/?$`)
 
@@ -158,6 +161,9 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		// Before validURL, because a link to a comment has a fragment and needs the same hint.
 		if number == "" && pullLink.MatchString(command) {
 			return misuse(stderr, "Use the link of the whole pull request, like https://github.com/owner/project/pull/42, and not", command)
+		}
+		if number == "" && githubLink.MatchString(command) && !githubRepo.MatchString(command) {
+			return misuse(stderr, "Use the link of the repository, like https://github.com/owner/project, and not", command)
 		}
 		if !validURL.MatchString(command) {
 			return misuse(stderr, "Unknown command or option", command)
