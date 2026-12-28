@@ -199,20 +199,27 @@ func (s session) build(ctx context.Context, options ...string) error {
 	if err = os.CopyFS(dir, image.Files); err != nil {
 		return err
 	}
-	var list strings.Builder
-	if err = s.container(ctx, short, &list, "list", "--quiet"); err != nil {
+	found, err := s.resources(ctx, false)
+	if err != nil {
 		return err
 	}
 	args := slices.Concat([]string{"build", "--progress", "plain"}, options, []string{"-t", imageTag(), dir})
 	err = s.container(ctx, 15*time.Minute, terminal{s.out}, args...)
-	if !slices.Contains(strings.Fields(list.String()), "buildkit") {
+	// The build starts a stopped builder again. It belongs to the user, and its cache too.
+	var cleanup []string
+	if builder, existed := found["buildkit"]; !existed {
+		cleanup = []string{"stop", "delete"}
+	} else if builder.Status.State == "stopped" {
+		cleanup = []string{"stop"}
+	}
+	if len(cleanup) > 0 {
 		var left error
-		for _, action := range []string{"stop", "delete"} {
+		for _, action := range cleanup {
 			left = errors.Join(left, s.container(context.Background(), short, terminal{s.out}, "builder", action))
 		}
 		if left != nil {
 			// Not a result of the build: the tag can already point to the new image.
-			s.out.warn("The image builder could not be removed: %v", left)
+			s.out.warn("The image builder could not be stopped or removed: %v", left)
 		}
 	}
 	return err
