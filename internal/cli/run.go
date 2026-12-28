@@ -391,8 +391,8 @@ func (s session) runVM(ctx context.Context) error {
 	defer func() { cancel(); <-followed }()
 	go func() {
 		defer close(followed)
-		// The file may not exist yet.
-		_ = s.container(ctx, 24*time.Hour, &vmLog{out: s.out, token: s.token}, "exec", "--user", "node", s.name("vm"), "sh", "-c", ": >>"+editorLog+"; exec tail -n +1 -f "+editorLog)
+		// The file may not exist yet. A year means no limit, because the log ends with the session.
+		_ = s.container(ctx, 365*24*time.Hour, &vmLog{out: s.out, token: s.token}, "exec", "--user", "node", s.name("vm"), "sh", "-c", ": >>"+editorLog+"; exec tail -n +1 -f "+editorLog)
 		if ctx.Err() == nil {
 			s.out.warn("The log of the editor ended, the session continues while the VM runs.")
 		}

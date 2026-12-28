@@ -70,11 +70,17 @@ of the installed Apple container and the local image. CI runs only the first gro
 | `doctor` without the command, service or image | A hint, status 1 and no command that changes something | `TestDoctor` |
 | VM output with control characters, an imitated question, the complete token in a line or an endless line | Filter, prefix, token replaced, limit, no wrapping in the terminal | `TestVMLog`, `TestScreen`, `TestLogOfSession` |
 | The terminal is stopped, for example with Ctrl+S | The log waits in a file of the VM, so the editor continues | `TestAppleSession` |
+| A command ends successfully while the terminal is stopped, for example the download or the probe | Its result counts, also when the terminal continues after the limit of the command. The output waits and appears completely | `TestEndInStoppedTerminal` |
+| The download fails while the terminal is stopped | The reason appears when the terminal continues, before the result, but not after the limit of the download | `TestFailureInStoppedTerminal` |
+| The probe fails while the terminal is stopped | Remove the VM at the latest at the limit of the probe, one minute, also when the terminal does not continue | `TestFailedProbeInStoppedTerminal` |
+| A process that a command leaves in the background keeps its output open or writes to it | The result counts after at most one second of waiting, with the whole output of the command | `TestHelperProcess` |
 | The session ends while the terminal is stopped and the log of the VM waits for it | Remove the VM, and an unfinished download, without waiting for the terminal. The messages and the question appear when it continues, without more lines of the log. The rest of the log can be lost | `TestStoppedTerminal`, `TestSilentLog`, `TestAppleSession` |
 | Code in the editor VM closes `/work` or `/work/repo`, also for itself | `open` works again, because the main process does not start in `/work` and the start of the editor opens both | `TestSession`, `TestAppleSession` |
 | The editor ends on its own | The VM ends with it, and so does the session, unless code in the VM deleted the socket of the editor. The code is kept | `TestAppleSession` |
 | A command in the VM deletes everything in `/tmp` | The editor still accepts new connections | `TestAppleSession` |
 | The editor cannot start, for example because its files cannot be copied | The reason is in the log of the editor | `TestAppleSession` |
+| The editor does not answer within a minute | An error that names the editor and its log. Remove the VM and keep the code | `TestSilentEditor` |
+| Accepting a connection on one of the two ports fails for a moment | The port works again | `TestForwardAfterError` |
 | The command that shows the log of the editor fails | A warning, the session continues | `TestLogOfSession`, `TestAppleSession` |
 | The probe has not passed | The editor server does not start | `TestSession`, `TestFailures` |
 | Hostile code fills the disk of the Mac from the editor VM | The main process has its own user, `/tmp` and the home directory have a size limit, and the kernel is silent | `TestSession`, `TestAppleSession` |
