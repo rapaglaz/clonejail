@@ -285,9 +285,9 @@ func (s session) download(ctx context.Context) error {
 	if s.noInstall {
 		fetch = append(fetch, "--no-install")
 	}
-	repo, number := source(s.url)
-	if fetch = append(fetch, repo); number != "" {
-		fetch = append(fetch, number)
+	from := source(s.url)
+	if fetch = append(fetch, from.repo); from.ref != "" {
+		fetch = append(fetch, from.ref, from.branch)
 	}
 	started := time.Now()
 	err := s.launch(ctx, "fetch", downloadLimit, &vmLog{out: s.out}, slices.Concat(downloadOptions, []string{"--entrypoint", scripts + "guard.sh", imageTag()}, fetch)...)

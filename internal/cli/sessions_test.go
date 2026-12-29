@@ -542,6 +542,37 @@ func TestOpen(t *testing.T) {
 	f.left(t)
 }
 
+// Version 0.5 knew only the links of GitHub, so it saved this one as a repository. Its code must stay within reach.
+func TestOpenOldName(t *testing.T) {
+	const url = "https://git.example.com/a/b/pulls/2048"
+	f := setup(t, "")
+	s := f.seed(t, url, "R", "work")
+	old := "2048-" + s.owner[:4]
+	f.put(s, "work", map[string]string{"clonejail.name": old})
+	if _, out, _ := run("list"); !regexp.MustCompile(`(?m)^` + old + ` +saved `).MatchString(out) {
+		t.Fatal(out)
+	}
+	c := f.working(t, "open", old, "--port", freePort(t))
+	c.press(t, "\x03")
+	c.expect(t, "[y/N] ")
+	c.press(t, "\n")
+	c.end(t)
+	if !strings.Contains(c.String(), "clonejail open "+old) {
+		t.Error("the message has another name", c)
+	}
+	if status, out := f.answer(t, "y\n", "purge", old); status != 0 {
+		t.Fatal(status, out)
+	}
+	f.left(t)
+
+	// Only this one name is an exception. The links of GitHub had their name in 0.5 already.
+	for url, name := range map[string]string{url: "other", "https://github.com/o/x/pull/42": "42"} {
+		s := f.seed(t, url, "R", "work")
+		f.put(s, "work", map[string]string{"clonejail.name": name + "-" + s.owner[:4]})
+		f.status(t, s, unknown)
+	}
+}
+
 func TestOpenFailures(t *testing.T) {
 	for _, fault := range []string{"probe1", "empty", "foreign-vm", "absent"} {
 		t.Run(fault, func(t *testing.T) {
@@ -1494,6 +1525,9 @@ func TestTitle(t *testing.T) {
 		"https://github.com/octocat/Hello-World":         "hello-world-aaaa",
 		"https://github.com/octocat/Hello-World/pull/42": "hello-world-pr-42-aaaa",
 		"https://example.com/octocat/Hello-World/pull/4": "4-aaaa",
+		"https://gitlab.com/a/b/x/-/merge_requests/42":   "x-mr-42-aaaa",
+		"https://codeberg.org/o/x/pulls/42":              "x-pr-42-aaaa",
+		"https://gitlab.com/a/b/pulls/2048":              "2048-aaaa", // the name in 0.5, so that a saved session opens
 		"https://example.com/o/My_App.v2.git/":           "my-app-v2-aaaa",
 		"https://example.com/o/___":                      "repo-aaaa",
 		"https://example.com/" + strings.Repeat("x", 90): strings.Repeat("x", 40) + "-aaaa",

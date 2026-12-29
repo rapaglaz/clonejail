@@ -496,7 +496,7 @@ func TestPullRequest(t *testing.T) {
 		f := setup(t, "download")
 		status, _, msg := run(repo + "/pull/42" + tab)
 		calls := f.get("calls")
-		if status != 1 || !strings.Contains(calls, "fetch.sh "+repo+" 42\n") || !strings.Contains(calls, "clonejail.url="+repo+"/pull/42 ") || !strings.Contains(calls, "clonejail.name=x-js-pr-42-") {
+		if status != 1 || !strings.Contains(calls, "fetch.sh "+repo+" refs/pull/42/head pr-42\n") || !strings.Contains(calls, "clonejail.url="+repo+"/pull/42 ") || !strings.Contains(calls, "clonejail.name=x-js-pr-42-") {
 			t.Errorf("%q: status %d, %s\n%s", tab, status, msg, calls)
 		}
 	}
@@ -513,6 +513,73 @@ func TestPullRequest(t *testing.T) {
 	}
 	if calls := f.get("calls"); calls != "" {
 		t.Error("engine called for an unsupported link", calls)
+	}
+}
+
+// GitLab, Forgejo and Gitea run on many hosts, so the form of the link decides and not the name of the host.
+func TestMergeRequest(t *testing.T) {
+	for _, test := range []struct{ repo, path, ref, branch string }{
+		{"https://gitlab.com/o/x.js", "/-/merge_requests/42", "refs/merge-requests/42/head", "mr-42"},
+		{"https://gitlab.com/a/b/c/x.js", "/-/merge_requests/42", "refs/merge-requests/42/head", "mr-42"},
+		{"https://git.example.com:8443/o/x.js", "/-/merge_requests/42", "refs/merge-requests/42/head", "mr-42"},
+		{"https://codeberg.org/o/x.js", "/pulls/42", "refs/pull/42/head", "pr-42"},
+		{"https://git.example.com:8443/o/x.js", "/pulls/42", "refs/pull/42/head", "pr-42"},
+	} {
+		tabs := []string{"", "/", "/commits", "/files"}
+		if test.branch == "mr-42" {
+			tabs = []string{"", "/", "/commits", "/diffs", "/pipelines/"}
+		}
+		for _, tab := range tabs {
+			f := setup(t, "download")
+			status, _, msg := run(test.repo + test.path + tab)
+			calls := f.get("calls")
+			if status != 1 || !strings.Contains(calls, "fetch.sh "+test.repo+" "+test.ref+" "+test.branch+"\n") ||
+				!strings.Contains(calls, "clonejail.url="+test.repo+test.path+" ") || !strings.Contains(calls, "clonejail.name=x-js-"+test.branch+"-") {
+				t.Errorf("%s: status %d, %s\n%s", test.repo+test.path+tab, status, msg, calls)
+			}
+		}
+	}
+
+	f := setup(t, "not-running")
+	for link, want := range map[string]string{
+		"https://gitlab.com/o/x/-/merge_requests":                        "whole merge request",
+		"https://gitlab.com/o/x/-/merge_requests/042":                    "whole merge request",
+		"https://gitlab.com/o/x/-/merge_requests/42/x":                   "whole merge request",
+		"https://gitlab.com/o/x/-/merge_requests/42#note_1":              "whole merge request",
+		"https://gitlab.com/a/b/x/-/merge_requests/42/diffs?commit_id=a": "whole merge request",
+		"https://gitlab.com/o/-/merge_requests":                          "whole merge request",
+		"https://gitlab.com/o/x/merge_requests/42":                       "whole merge request", // the form before GitLab 12
+		"https://git.example.com/a/b/x/merge_requests/42/diffs":          "whole merge request",
+		"https://bitbucket.org/o/x/pull-requests/42":                     "Pull requests of Bitbucket are not supported",
+		"https://www.bitbucket.org/o/x/pull-requests/42/diff#a":          "Pull requests of Bitbucket are not supported",
+		"https://codeberg.org/o/x/pulls/0":                               "whole pull request",
+		"https://codeberg.org/o/x/pulls/42/commits/7044a8a":              "whole pull request",
+		"https://codeberg.org/o/x/pulls/42/files/a..b":                   "whole pull request",
+		"https://codeberg.org/o/x/pulls/42#issuecomment-1":               "whole pull request",
+		"https://codeberg.org/o/x/pulls/42?w=1":                          "whole pull request",
+		"https://user:pass@codeberg.org/o/x/pulls/42":                    "Unknown command",
+		"https://user:pass@gitlab.com/o/x/-/merge_requests/42":           "Unknown command",
+		// GitHub has its own form, and this is not it.
+		"https://github.com/o/x/pulls/42":            "link of the repository",
+		"https://github.com/o/x/-/merge_requests/42": "link of the repository",
+	} {
+		if status, _, msg := run(link); status != 2 || !strings.Contains(msg, want) {
+			t.Errorf("%s: status %d, %s", link, status, msg)
+		}
+	}
+	if calls := f.get("calls"); calls != "" {
+		t.Error("engine called for an unsupported link", calls)
+	}
+	// Repositories in groups of GitLab can have similar names. The end .git tells the others apart from a request.
+	for _, link := range []string{
+		"https://gitlab.com/a/b/pulls", "https://gitlab.com/a/b/pulls/x", "https://gitlab.com/a/b/pulls/2048-game",
+		"https://gitlab.com/a/b/pulls/2048", "https://www.gitlab.com/a/b/pulls/2048", "https://GitLab.com/a/b/pulls/2048",
+		"https://git.example.com/a/b/pulls/2048.git", "https://gitlab.com/a/b/merge_requests/2048.git", "https://gitlab.com/a/merge_requests", "https://bitbucket.org/o/pull-requests",
+	} {
+		f := setup(t, "download")
+		if status, _, msg := run(link); status != 1 || !strings.Contains(f.get("calls"), "fetch.sh "+link+"\n") {
+			t.Errorf("%s: status %d, %s", link, status, msg)
+		}
 	}
 }
 
@@ -553,7 +620,7 @@ func TestNoInstall(t *testing.T) {
 		{[]string{sample}, "fetch.sh " + sample},
 		{[]string{sample, "--no-install"}, "fetch.sh --no-install " + sample},
 		{[]string{"--no-install", "--port", "3000", sample}, "fetch.sh --no-install " + sample},
-		{[]string{"https://github.com/o/x/pull/42", "--no-install"}, "fetch.sh --no-install https://github.com/o/x 42"},
+		{[]string{"https://github.com/o/x/pull/42", "--no-install"}, "fetch.sh --no-install https://github.com/o/x refs/pull/42/head pr-42"},
 	} {
 		f := setup(t, "download")
 		if status, _, msg := run(test.args...); status != 1 || !strings.Contains(f.get("calls"), "/"+test.want+"\n") {

@@ -21,6 +21,7 @@ type session struct {
 	owner, token string
 	url, port    string
 	noInstall    bool   // only for a download, it is not saved
+	plain        bool   // a repository of 0.5 whose URL now looks like a pull request
 	state        string // directory of the state files
 	browser      browser
 	in           io.Reader
