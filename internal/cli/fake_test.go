@@ -808,8 +808,8 @@ func TestSession(t *testing.T) {
 			}
 			// Both VMs share options, so each needs a check of its own command.
 			for role, parts := range map[string][]string{
-				"fetch": {"--cap-drop ALL", "--read-only", "--tmpfs /tmp:size=1g", "--tmpfs /home/node:size=1g", "--kernel-arg loglevel=0", "--entrypoint /opt/clonejail/guard.sh"},
-				"vm": {"--cap-drop ALL", "--network none", "--user bridge", "--workdir / ", "--tmpfs /tmp:size=1g", "--tmpfs /home/node:size=1g", "--kernel-arg loglevel=0",
+				"fetch": {"--cap-drop ALL", "--read-only", "-work:/work:nosuid,nodev ", "--tmpfs /tmp:size=1g,nosuid,nodev", "--tmpfs /home/node:size=1g,nosuid,nodev", "--kernel-arg loglevel=0", "--kernel-arg sysctl.user.max_user_namespaces=0", "--entrypoint /opt/clonejail/guard.sh"},
+				"vm": {"--cap-drop ALL", "--network none", "--user bridge", "--workdir / ", "-work:/work:nosuid,nodev ", "--tmpfs /tmp:size=1g,nosuid,nodev", "--tmpfs /home/node:size=1g,nosuid,nodev", "--kernel-arg loglevel=0", "--kernel-arg sysctl.user.max_user_namespaces=0",
 					"web.sock /home/node/.run/editor.sock "},
 			} {
 				_, command, found := strings.Cut(calls, "run --progress none --name clonejail-"+f.get("owner")+"-"+role+" ")

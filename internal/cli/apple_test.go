@@ -87,6 +87,10 @@ grep -qx 'FAIL no route to the internet' /tmp/online
 grep -qx 'ok   no writable root disk' /tmp/online
 grep -qx 'ok   no access to the log on the Mac' /tmp/online
 echo 'root disk and log on the Mac closed'
+# Another error than the limit would prove nothing
+if LC_ALL=C unshare --user --map-root-user true 2>/tmp/unshare; then echo 'node can become root in a user namespace'; exit 1; fi
+grep -qx 'unshare: unshare failed: No space left on device' /tmp/unshare
+echo 'no user namespaces'
 mkdir /tmp/tools
 cat >/tmp/tools/git <<'GIT'
 #!/bin/sh
@@ -215,7 +219,7 @@ func TestAppleDownload(t *testing.T) {
 exec /opt/clonejail/guard.sh sh -ec "$2" sh "$1"`
 	out := run("fetch", append(slices.Clone(downloadOptions), imageTag(), "sh", "-ec", before, "sh", "http://192.168.64.1:"+port+"/", download)...)
 	for _, want := range []string{
-		"registry accessible, Mac blocked", "documentation ranges blocked", "root disk and log on the Mac closed",
+		"registry accessible, Mac blocked", "documentation ranges blocked", "root disk and log on the Mac closed", "no user namespaces",
 		"npm skipped postinstall", "pnpm skipped postinstall", "pnpm skipped the hook file",
 		"bun skipped postinstall", "bun-locked skipped postinstall", "bun-legacy skipped postinstall",
 		"bun created a flat node_modules", "installation skipped on request",
@@ -295,6 +299,7 @@ export PATH="/tmp/tools:$PATH"
 	}{
 		{name: "closed directory in the cache", script: tools + "/opt/clonejail/fetch.sh https://example.com/o/x && test -f repo/package.json && test ! -e /work/.cache && echo complete", want: "complete"},
 		{name: "cache not deleted", script: tools + "printf '%s\n' '#!/bin/sh' 'exit 1' >/tmp/tools/rm; chmod +x /tmp/tools/rm\n/opt/clonejail/fetch.sh https://example.com/o/x", want: "CLONEJAIL_SKIPPED the cache"},
+		{name: "mount options", script: "for place in /work /tmp /home/node; do grep -E \"^[^ ]+ $place [^ ]+ [^ ]*nosuid,nodev\" /proc/mounts || exit 1; done; echo complete", want: "complete"},
 		{name: "too much output", script: `head -c 30000000 /dev/zero | tr '\0' x; echo; echo 'the last message'; exit 7`, want: "the last message", status: 7, size: 10 << 20},
 		{name: "process left in the background", script: "(setsid sleep 60 &); sleep 60 & echo started; exit 7", want: "started", status: 7},
 	} {
@@ -407,6 +412,23 @@ head -c 65536 /dev/zero >/tmp/filler && rm /tmp/filler && echo "control written"
 	if got := s.must(t, "exec", "--user", "node", vm, "sh", "-c", write); got != "control written\n" {
 		t.Errorf("root disk: %s", got)
 	}
+	const options = `for place in /work /tmp /home/node /dev/shm; do
+    grep -Eq "^[^ ]+ $place [^ ]+ [^ ]*nosuid,nodev" /proc/mounts || echo "$place without nosuid,nodev"
+done
+for dir in /work /tmp; do
+    cp /usr/bin/id "$dir/setuid"
+    chmod 4755 "$dir/setuid"
+    test -u "$dir/setuid" && echo "$dir ready"
+done`
+	if got := s.must(t, "exec", "--user", "node", vm, "sh", "-c", options); got != "/work ready\n/tmp ready\n" {
+		t.Errorf("mount options: %s", got)
+	}
+	// The programs belong to node. Another user who runs them must stay the same user.
+	const setuid = `for dir in /work /tmp; do test "$("$dir/setuid" -un)" = bridge || echo "setuid works in $dir"; done; echo checked`
+	if got := s.must(t, "exec", "--user", "bridge", "--workdir", "/", vm, "sh", "-c", setuid); got != "checked\n" {
+		t.Errorf("setuid programs: %s", got)
+	}
+	s.must(t, "exec", "--user", "node", vm, "rm", "/work/setuid", "/tmp/setuid")
 	// Apple container saves the output of the main process on the Mac without a limit.
 	const output = `for stream in /proc/[0-9]*/fd/[12]; do (echo "written to a stream" >>"$stream") 2>/dev/null; done; true`
 	s.must(t, "exec", "--user", "node", vm, "sh", "-c", output)
@@ -443,6 +465,19 @@ echo checked`
 		return
 	}
 	t.Log("no new privileges for the editor and its server")
+}
+
+// The kernel must refuse a new user namespace, and only because of its limit. Another error would prove nothing.
+func (s session) checkNamespaces(t *testing.T) {
+	t.Helper()
+	const unshare = `status=0
+LC_ALL=C unshare --user --map-root-user id -u 2>&1 || status=$?
+echo "status $status"`
+	if got := s.must(t, "exec", "--user", "node", s.name("vm"), "sh", "-c", unshare); got != "unshare: unshare failed: No space left on device\nstatus 1\n" {
+		t.Errorf("node can become root in a user namespace: %s", got)
+		return
+	}
+	t.Log("no user namespaces for the code in the VM")
 }
 
 // Every Mac has a default browser. This proves that the question to macOS works, the other tests replace the answer.
@@ -528,6 +563,7 @@ func TestAppleSession(t *testing.T) {
 	s.must(t, "exec", "--user", "node", vm, "test", "-d", "/work/repo/.git")
 	offline()
 	s.checkDisk(t, c)
+	s.checkNamespaces(t)
 	// A usual command that must not cut off the editor.
 	s.must(t, "exec", "--user", "node", vm, "sh", "-c", "find /tmp -mindepth 1 -delete; test -z \"$(ls -A /tmp)\"")
 	s.checkEditor(t, c.String())
