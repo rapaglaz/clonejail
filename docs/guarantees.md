@@ -57,6 +57,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 | A VM of a saved session that starts after `clean` | `interrupted` again, a second `clean` removes it, the code stays | `TestKilled` |
 | A VM of an unfinished download that starts after `clean` | `unknown`. `clean` skips it, `doctor` prints the command that deletes it | `TestKilled` |
 | Empty, damaged, unreadable or missing state file | `unknown`. No command changes the session or creates the file | `TestUnknownState` |
+| A repository saved by 0.5 whose URL now looks like a pull request, for example `https://git.example.com/a/b/pulls/2048` | It stays a repository and keeps its name, so `open` and `purge` still work | `TestOpenOldName` |
 | Name, URL, port, owner or role in the labels do not fit | `unknown`, nothing removed | `TestUnknownLabels` |
 | State cannot be saved before the download | No volume | `TestSyncFailure` |
 | State cannot be saved after the download or at `open` | No editor VM, the code is kept. When the file still contains `C`, the message names `clean` and not `open` | `TestSyncFailure` |

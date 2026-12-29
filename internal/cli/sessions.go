@@ -45,6 +45,9 @@ func (s session) sockets() string { return "/tmp/cj-" + s.owner }
 // title is computed from the URL and the owner, so a label with another name is detected.
 func (s session) title() string {
 	from := source(s.url)
+	if s.plain {
+		from = origin{repo: s.url}
+	}
 	url := strings.TrimSuffix(from.repo, "/")
 	name := strings.TrimSuffix(url[strings.LastIndex(url, "/")+1:], ".git")
 	name = strings.Trim(notInName.ReplaceAllString(strings.ToLower(name), "-"), "-")
@@ -191,11 +194,13 @@ func (s session) inspect(all inventory, mark byte) entry {
 		if role == "work" {
 			labels := r.Configuration.Labels
 			from := session{owner: s.owner, url: labels["clonejail.url"], port: labels["clonejail.port"]}
+			// GitHub is no exception, because 0.5 knew its links already.
+			from.plain = from.title() != labels["clonejail.name"] && !githubLink.MatchString(from.url)
 			if !validURL.MatchString(from.url) || !validPort(from.port) || from.title() != labels["clonejail.name"] {
 				e.problem = "invalid name, URL or port in the labels of " + r.ID
 				continue
 			}
-			e.name, e.url, e.port = from.title(), from.url, from.port
+			e.name, e.url, e.port, e.plain = from.title(), from.url, from.port, from.plain
 		}
 	}
 	hasCode := slices.Contains(e.roles, "work")
