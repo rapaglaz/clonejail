@@ -64,12 +64,16 @@ Before each image build, read the [VS Code Server license](https://code.visualst
 Enter or `y` accepts it, `n` or Ctrl+C refuses it. Without a terminal the answer is always no. The build downloads the server from Microsoft. The answer is never saved.
 The image stays on the Mac and is reused until its input files change or you run `clonejail update`. Do not publish it.
 
-Use a plain HTTPS URL without credentials, a query or a fragment. Private repositories are unsupported.
+Use a plain HTTPS URL without credentials, a query or a fragment. The repository can be on any public server, for example GitHub,
+GitLab, Codeberg or Bitbucket. Private repositories are unsupported, and Git then reports `could not read Username`.
 
-To inspect a pull request of GitHub before a review, use its link, also when it comes from a fork:
+To inspect a pull or merge request of GitHub, GitLab, Codeberg or another Forgejo server before a review, use its link,
+also when it comes from a fork:
 
 ```sh
 clonejail https://github.com/owner/project/pull/42
+clonejail https://gitlab.com/owner/project/-/merge_requests/42
+clonejail https://codeberg.org/owner/project/pulls/42
 ```
 
 The download VM clones the repository and installs dependencies with pnpm, npm or Bun, without installation scripts.
@@ -84,7 +88,7 @@ Open the printed application link in the same private window. The printed link o
 
 | Command | Effect |
 | --- | --- |
-| `clonejail <url> [--port N] [--browser NAME] [--no-install]` | Download a repository or a GitHub pull request into a new session, for example `hello-world-k3fq` or `hello-world-pr-42-k3fq` |
+| `clonejail <url> [--port N] [--browser NAME] [--no-install]` | Download a repository, a pull or merge request into a new session, for example `hello-world-k3fq` or `hello-world-pr-42-k3fq` |
 | `clonejail open <name> [--port N] [--browser NAME]` | Open the saved code in a new VM. `reopen` is the same command |
 | `clonejail list` | Show the name, state, port and URL of all sessions. `ls` is the same command |
 | `clonejail clean` | Show leftovers, ask once and remove them. Saved code is kept |

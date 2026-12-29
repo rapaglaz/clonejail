@@ -1,5 +1,5 @@
 #!/bin/sh
-# Usage: fetch.sh [--no-install] <url> [number of a GitHub pull request].
+# Usage: fetch.sh [--no-install] <url> [<ref> <branch>], both for a pull or merge request.
 # The destination is fixed and the volume is new.
 set -eu
 
@@ -17,10 +17,10 @@ safe_git() {
 safe_git clone --no-recurse-submodules -- "$1" repo
 cd repo
 
-# A clone does not contain the code of a pull request from a fork. GitHub keeps it in a ref of the target repository.
+# A clone does not contain the code of a pull request from a fork. The server keeps it in a ref of the target repository.
 if [ -n "${2:-}" ]; then
-    safe_git fetch --no-recurse-submodules -- origin "refs/pull/$2/head:refs/heads/pr-$2"
-    safe_git switch --no-recurse-submodules "pr-$2"
+    safe_git fetch --no-recurse-submodules -- origin "$2:refs/heads/$3"
+    safe_git switch --no-recurse-submodules "$3"
 fi
 
 if [ "$install" = no ]; then

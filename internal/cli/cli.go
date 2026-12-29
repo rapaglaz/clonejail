@@ -18,7 +18,7 @@ import (
 const usage = `Open a Git repository in a disposable VM, with VS Code in the browser.
 
 Usage
-  clonejail <https-url>     Open a repository or a GitHub pull request in a new session
+  clonejail <https-url>     Open a repository, a pull or merge request in a new session
   clonejail open <name>     Open a saved session in a new VM
 
 Sessions
@@ -51,13 +51,29 @@ var (
 	validURL  = regexp.MustCompile(`^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~-]+)+/?$`)
 	validName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
-	// Every address below a pull request. It is only used to refuse those that pullRequest does not match.
-	pullLink = regexp.MustCompile(`^https://(www\.)?(?i:github\.com)/[^/]+/[^/]+/pull(/|$)`)
 	// GitHub has no groups, so every other depth is a page like a branch or an issue, and Git cannot clone it.
 	githubLink = regexp.MustCompile(`^https://(www\.)?(?i:github\.com)/`)
 	githubRepo = regexp.MustCompile(`^https://[^/]+/[^/]+/[^/]+/?$`)
-	// A whole pull request. Its tabs show the same code, but for one commit or a range the session would show another revision.
-	pullRequest = regexp.MustCompile(`^(https://github\.com/[^/]+/[^/]+)/pull/([1-9][0-9]{0,9})(/(files|changes|commits|checks))?/?$`)
+
+	// Links to a pull or merge request. "whole" matches one that can be opened: its tabs show the same code, but for one commit
+	// or a range the session would show another revision. "any" matches every address below it, to refuse the others.
+	// GitLab, Forgejo and Gitea run on many hosts, so only the form of the link tells them apart. A repository in a group
+	// of GitLab can be called pulls, so "any" needs a number there.
+	requests = []struct {
+		github                     bool
+		whole, any                 *regexp.Regexp
+		path, ref, branch, example string
+	}{
+		{true, regexp.MustCompile(`^(https://github\.com/[^/]+/[^/]+)/pull/([1-9][0-9]{0,9})(/(files|changes|commits|checks))?/?$`),
+			regexp.MustCompile(`^https://[^/]+/[^/]+/[^/]+/pull(/|$)`),
+			"/pull/", "refs/pull/", "pr-", "pull request, like https://github.com/owner/project/pull/42"},
+		{false, regexp.MustCompile(`^(https://[^/]+(?:/[^/]+){2,})/-/merge_requests/([1-9][0-9]{0,9})(/(diffs|commits|pipelines))?/?$`),
+			regexp.MustCompile(`^https://[^/]+/[^?#]+/-/merge_requests([/?#]|$)`),
+			"/-/merge_requests/", "refs/merge-requests/", "mr-", "merge request, like https://gitlab.com/owner/project/-/merge_requests/42"},
+		{false, regexp.MustCompile(`^(https://[^/]+/[^/]+/[^/]+)/pulls/([1-9][0-9]{0,9})(/(files|commits))?/?$`),
+			regexp.MustCompile(`^https://[^/]+/[^/]+/[^/]+/pulls/[0-9]+([/?#]|$)`),
+			"/pulls/", "refs/pull/", "pr-", "pull request, like https://codeberg.org/owner/project/pulls/42"},
+	}
 
 	// In the help, a line without a full stop is a heading, and two spaces end a command or an option.
 	// A | separates two alternatives and is not typed, so it is not a word and gets no style.
@@ -70,12 +86,18 @@ var (
 // allSessions is not a valid name, so it cannot be confused with a session.
 const allSessions = "--all"
 
-// source splits the link of a pull request into the repository and the number. For a repository the number is empty.
-func source(url string) (repo, number string) {
-	if match := pullRequest.FindStringSubmatch(url); match != nil {
-		return match[1], match[2]
+// origin is the source of a session. For a pull or merge request, ref is its code on the server and branch the local name.
+type origin struct{ repo, link, ref, branch string }
+
+// source splits the link of a pull or merge request. The new link has no tab.
+func source(url string) origin {
+	for _, r := range requests {
+		if match := r.whole.FindStringSubmatch(url); match != nil && r.github == githubLink.MatchString(url) {
+			repo, number := match[1], match[2]
+			return origin{repo, repo + r.path + number, r.ref + number + "/head", r.branch + number}
+		}
 	}
-	return url, ""
+	return origin{repo: url, link: url}
 }
 
 func validPort(port string) bool {
@@ -157,21 +179,20 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return 2
 		}
 	default:
-		repo, number := source(command)
+		from := source(command)
 		// Before validURL, because a link to a comment has a fragment and needs the same hint.
-		if number == "" && pullLink.MatchString(command) {
-			return misuse(stderr, "Use the link of the whole pull request, like https://github.com/owner/project/pull/42, and not", command)
+		for _, r := range requests {
+			if from.ref == "" && r.github == githubLink.MatchString(command) && r.any.MatchString(command) {
+				return misuse(stderr, "Use the link of the whole "+r.example+", and not", command)
+			}
 		}
-		if number == "" && githubLink.MatchString(command) && !githubRepo.MatchString(command) {
+		if from.ref == "" && githubLink.MatchString(command) && !githubRepo.MatchString(command) {
 			return misuse(stderr, "Use the link of the repository, like https://github.com/owner/project, and not", command)
 		}
 		if !validURL.MatchString(command) {
 			return misuse(stderr, "Unknown command or option", command)
 		}
-		if number != "" {
-			command = repo + "/pull/" + number
-		}
-		command, target = "", command
+		command, target = "", from.link
 		if port == "" {
 			port = "4200"
 		}

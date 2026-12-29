@@ -187,7 +187,7 @@ GIT
 for step in fetch switch; do
     export step
     for option in '' --no-install; do
-        if /opt/clonejail/fetch.sh $option https://example.com/o/fixture 1; then exit 1; fi
+        if /opt/clonejail/fetch.sh $option https://example.com/o/fixture refs/pull/1/head pr-1; then exit 1; fi
         test -d repo
         rm -rf repo
     done
@@ -332,14 +332,26 @@ export PATH="/tmp/tools:$PATH"
 
 // The code of a pull request must be there without a network, together with the default branch for a comparison.
 func TestApplePullRequest(t *testing.T) {
+	// The merge request must stay open, because GitLab deletes the ref 14 days after the end.
+	for _, test := range []struct{ name, url, commit, branch string }{
+		{"GitHub", "https://github.com/octocat/Hello-World/pull/1", "7044a8a032e85b6ab611033b2ac8af7ce85805b2", "pr-1"},
+		{"GitLab", "https://gitlab.com/gitlab-examples/ssh-private-key/-/merge_requests/14", "0d0a4b45d5d3f625d53537eb0c0b045a709f0aab", "mr-14"},
+		{"Forgejo", "https://codeberg.org/Codeberg/avatars/pulls/8", "03a38cda8e2a495fe44b17ab89a903243e26d982", "pr-8"},
+	} {
+		t.Run(test.name, func(t *testing.T) { checkPullRequest(t, test.url, test.commit, test.branch) })
+	}
+}
+
+func checkPullRequest(t *testing.T, url, commit, branch string) {
+	t.Helper()
 	s := appleSession(t)
-	s.url += "/pull/1"
+	s.url = url
 	if err := s.download(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	const check = `cd /work/repo
-test "$(git rev-parse HEAD)" = 7044a8a032e85b6ab611033b2ac8af7ce85805b2
-test "$(git branch --show-current)" = pr-1
+	check := `cd /work/repo
+test "$(git rev-parse HEAD)" = ` + commit + `
+test "$(git branch --show-current)" = ` + branch + `
 test "$(git rev-parse HEAD)" != "$(git rev-parse origin/HEAD)"
 test -n "$(git diff --name-only origin/HEAD...)"
 echo verified`

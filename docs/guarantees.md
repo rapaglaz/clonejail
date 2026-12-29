@@ -8,12 +8,12 @@ of the installed Apple container and the local image. CI runs only the first gro
 | Failure or risk | Expected result | Test |
 | --- | --- | --- |
 | Unsupported option, engine, URL with credentials, invalid port or browser, an option without a value or given twice | Refuse before calling the engine | `TestWrongArguments`, `TestArguments` |
-| A link to one commit, a range or a comment of a pull request, or with a query | Refuse before calling the engine and name the supported link. The session could show another revision | `TestPullRequest` |
+| A link to one commit, a range or a comment of a pull or merge request, or with a query | Refuse before calling the engine and name the supported link. The session could show another revision | `TestPullRequest`, `TestMergeRequest` |
 | A link to another page of GitHub, for example a branch, a file or an issue | Refuse before calling the engine and name the supported link | `TestGitHubPage` |
 | `--no-install` with a command that downloads nothing, for example `open` | Refuse before calling the engine | `TestWrongArguments` |
 | `--no-install` with a URL | The download gets the option | `TestNoInstall` |
 | The download takes too long | Delete it. The message names `--no-install`, unless it was used | `TestDownloadTimeout` |
-| A session of a pull request | The label keeps the link without the tab. The download gets the repository and the number | `TestPullRequest`, `TestTitle` |
+| A session of a pull or merge request of GitHub, GitLab or Forgejo | The label keeps the link without the tab. The download gets the repository, the ref and the name of the branch | `TestPullRequest`, `TestMergeRequest`, `TestTitle` |
 | The service is stopped | Start it once, check it again and continue. A running service is not started again | `TestServiceStart` |
 | The service is stopped, and `doctor` or `list` without a terminal is used, for example by the completions | Give the start command and leave the service alone | `TestServiceNotStarted` |
 | The service does not answer, or its state is not clear | An error with the start command, no start | `TestServiceNotStarted`, `TestArguments` |
@@ -115,8 +115,9 @@ and so must `npm rebuild` if the package is already trusted and the project turn
 and keep its status. One that leaves a process in the background must end at once. With fakes for Git, npm and `rm`, the fetch script must
 delete a cache that contains a closed directory, and it must keep the code when the cache cannot be deleted.
 
-`TestApplePullRequest` downloads the first pull request of `octocat/Hello-World`, which comes from a fork. In a VM without a network,
-the branch `pr-1` must be at the known commit and must differ from the default branch.
+`TestApplePullRequest` downloads a pull or merge request from GitHub, GitLab and Codeberg, which runs Forgejo. Each comes from a fork.
+In a VM without a network, the branch must be at the known commit and must differ from the default branch. The one of GitLab
+is open. If it is closed, the test needs another one, because GitLab deletes the ref after 14 days.
 
 `TestAppleDefaultBrowser` asks the real macOS for the default browser and expects the name of an application. It starts no VM.
 

@@ -1494,6 +1494,8 @@ func TestTitle(t *testing.T) {
 		"https://github.com/octocat/Hello-World":         "hello-world-aaaa",
 		"https://github.com/octocat/Hello-World/pull/42": "hello-world-pr-42-aaaa",
 		"https://example.com/octocat/Hello-World/pull/4": "4-aaaa",
+		"https://gitlab.com/a/b/x/-/merge_requests/42":   "x-mr-42-aaaa",
+		"https://codeberg.org/o/x/pulls/42":              "x-pr-42-aaaa",
 		"https://example.com/o/My_App.v2.git/":           "my-app-v2-aaaa",
 		"https://example.com/o/___":                      "repo-aaaa",
 		"https://example.com/" + strings.Repeat("x", 90): strings.Repeat("x", 40) + "-aaaa",
