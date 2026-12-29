@@ -87,6 +87,10 @@ grep -qx 'FAIL no route to the internet' /tmp/online
 grep -qx 'ok   no writable root disk' /tmp/online
 grep -qx 'ok   no access to the log on the Mac' /tmp/online
 echo 'root disk and log on the Mac closed'
+# Another error than the limit would prove nothing
+if LC_ALL=C unshare --user --map-root-user true 2>/tmp/unshare; then echo 'node can become root in a user namespace'; exit 1; fi
+grep -qx 'unshare: unshare failed: No space left on device' /tmp/unshare
+echo 'no user namespaces'
 mkdir /tmp/tools
 cat >/tmp/tools/git <<'GIT'
 #!/bin/sh
@@ -215,7 +219,7 @@ func TestAppleDownload(t *testing.T) {
 exec /opt/clonejail/guard.sh sh -ec "$2" sh "$1"`
 	out := run("fetch", append(slices.Clone(downloadOptions), imageTag(), "sh", "-ec", before, "sh", "http://192.168.64.1:"+port+"/", download)...)
 	for _, want := range []string{
-		"registry accessible, Mac blocked", "documentation ranges blocked", "root disk and log on the Mac closed",
+		"registry accessible, Mac blocked", "documentation ranges blocked", "root disk and log on the Mac closed", "no user namespaces",
 		"npm skipped postinstall", "pnpm skipped postinstall", "pnpm skipped the hook file",
 		"bun skipped postinstall", "bun-locked skipped postinstall", "bun-legacy skipped postinstall",
 		"bun created a flat node_modules", "installation skipped on request",
@@ -428,6 +432,19 @@ grep -qxF 'ok   no access to the log on the Mac' /tmp/unclear`
 	}
 }
 
+// The kernel must refuse a new user namespace, and only because of its limit. Another error would prove nothing.
+func (s session) checkNamespaces(t *testing.T) {
+	t.Helper()
+	const unshare = `status=0
+LC_ALL=C unshare --user --map-root-user id -u 2>&1 || status=$?
+echo "status $status"`
+	if got := s.must(t, "exec", "--user", "node", s.name("vm"), "sh", "-c", unshare); got != "unshare: unshare failed: No space left on device\nstatus 1\n" {
+		t.Errorf("node can become root in a user namespace: %s", got)
+		return
+	}
+	t.Log("no user namespaces for the code in the VM")
+}
+
 // Every Mac has a default browser. This proves that the question to macOS works, the other tests replace the answer.
 func TestAppleDefaultBrowser(t *testing.T) {
 	b, app, ok := systemBrowser(t.Context())
@@ -511,6 +528,7 @@ func TestAppleSession(t *testing.T) {
 	s.must(t, "exec", "--user", "node", vm, "test", "-d", "/work/repo/.git")
 	offline()
 	s.checkDisk(t, c)
+	s.checkNamespaces(t)
 	// A usual command that must not cut off the editor.
 	s.must(t, "exec", "--user", "node", vm, "sh", "-c", "find /tmp -mindepth 1 -delete; test -z \"$(ls -A /tmp)\"")
 	s.checkEditor(t, c.String())
