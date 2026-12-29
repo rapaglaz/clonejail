@@ -84,7 +84,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 | Accepting a connection on one of the two ports fails for a moment | The port works again | `TestForwardAfterError` |
 | The command that shows the log of the editor fails | A warning, the session continues | `TestLogOfSession`, `TestAppleSession` |
 | The probe has not passed | The editor server does not start | `TestSession`, `TestFailures` |
-| Code in the editor VM creates a user namespace to become root in it and to reach more code of the VM kernel | The kernel refuses it, the limit of user namespaces is 0 | `TestSession`, `TestAppleSession` |
+| Code in a VM creates a user namespace to become root in it and to reach more code of the VM kernel | The kernel of both VMs refuses it, the limit of user namespaces is 0 | `TestSession`, `TestAppleDownload`, `TestAppleSession` |
 | Hostile code fills the disk of the Mac from the editor VM | The main process has its own user, `/tmp` and the home directory have a size limit, and the kernel is silent | `TestSession`, `TestAppleSession` |
 | Hostile code fills the disk of the Mac from the download VM | The root disk is read-only, `/work`, `/tmp` and the home directory have a size limit, only the first 10 MB and the last 4 KB of the output reach the Mac, and the kernel is silent. The download continues after the limit of the output, and its status counts | `TestSession`, `TestAppleDownload`, `TestAppleDownloadEnd` |
 | The cache of a package manager cannot be deleted | A warning, the code is kept | `TestAppleDownloadEnd` |

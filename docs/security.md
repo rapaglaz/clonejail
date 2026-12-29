@@ -16,12 +16,12 @@ the local image, the tools in it and other processes of your account.
 - The second VM runs with `--network none` and `--cap-drop ALL`. The editor and all commands in it run as `node`, and only the
   main process, which forwards the connections, as the user `bridge`. Only the session volume is mounted.
   No Mac directory, SSH agent or host credentials are passed into the VM.
-  The kernel of this VM allows no user namespaces, so `node` cannot become root in a new one. Programs that need them,
-  for example the sandbox of Chromium, do not work there.
 - In this VM `node` can write only to `/work` (20 GB), `/tmp` and the home directory (1 GB each, in the memory of the VM)
   and `/dev/shm` (64 MB). The root disk has no limit, so nothing on it is writable for `node`, and the image has no setuid programs.
   The main process does not belong to `node`, because its output ends in a file on the Mac that has no limit. The editor
   writes its log to a file in the home directory, and clonejail shows it.
+- The kernel of both VMs allows no user namespaces, so `node` cannot become root in a new one. Programs that need them,
+  for example the sandbox of Chromium, do not work there.
 - A probe inside the VM runs once before the local ports open. A failed, missing or inconclusive result stops
   startup. The editor must reject a request without the token and accept one with it.
 - Two TCP listeners on `127.0.0.1` forward traffic to Unix sockets of the VM. A temporary third listener redirects
@@ -39,6 +39,8 @@ the local image, the tools in it and other processes of your account.
 - Git, npm, pnpm and Bun parse hostile files with public network access. The firewall does not block public services.
   With `--no-install` only Git does.
 - The startup probe cannot detect later changes. There is no independent comparison of the full VM configuration.
+- The probe does not check the limit of user namespaces. If a later kernel ignores the argument that sets it, no message
+  appears. Only `mise run isolation` detects this.
 - The browser runs on the Mac and has network access. Pages can send data out or try to reach local services.
   Private windows of one browser can share cookies, including cookies for different ports on 127.0.0.1.
   Close other private windows before use. Avoid concurrent sessions and close all private windows afterwards.

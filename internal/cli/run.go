@@ -264,7 +264,8 @@ func (s session) launch(ctx context.Context, role string, limit time.Duration, o
 // downloadOptions: only /work, /tmp, the home directory and /dev/shm are writable, and each has a limit. The root disk has none.
 // guard.sh needs the capabilities for the firewall and to become other users.
 // loglevel: messages of the kernel would go to a file on the Mac that has no limit.
-var downloadOptions = []string{"--read-only", "--tmpfs", "/tmp:size=1g", "--tmpfs", "/home/node:size=1g", "--kernel-arg", "loglevel=0",
+// max_user_namespaces: guard.sh takes all capabilities from node, but a new namespace would give them back inside it.
+var downloadOptions = []string{"--read-only", "--tmpfs", "/tmp:size=1g", "--tmpfs", "/home/node:size=1g", "--kernel-arg", "loglevel=0", "--kernel-arg", "sysctl.user.max_user_namespaces=0",
 	"--user", "root", "--cap-add", "CHOWN", "--cap-add", "NET_ADMIN", "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "SETPCAP"}
 
 func (s session) download(ctx context.Context) error {
