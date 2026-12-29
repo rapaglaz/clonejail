@@ -462,6 +462,25 @@ grep -qxF 'ok   no access to the log on the Mac' /tmp/unclear`
 	}
 }
 
+// Code in the editor can write to the memory of each process of node, so one process without no_new_privs is enough to avoid it.
+func (s session) checkPrivileges(t *testing.T) {
+	t.Helper()
+	// The first three lines are the control. The brackets keep pgrep from finding this shell, which has the flag too.
+	const privileges = `pgrep -x code >/dev/null || echo "no editor"
+pgrep -f 'server-main[.]js' >/dev/null || echo "no server"
+pgrep -x tail >/dev/null || echo "no command for the log"
+for pid in $(pgrep -u node); do
+    flag="$(grep '^NoNewPrivs:' "/proc/$pid/status" 2>/dev/null)" || continue # it ended
+    case "$flag" in *1) ;; *) echo "$(cat "/proc/$pid/comm") without no_new_privs" ;; esac
+done
+echo checked`
+	if got := s.must(t, "exec", "--user", "node", s.name("vm"), "setpriv", "--no-new-privs", "sh", "-c", privileges); got != "checked\n" {
+		t.Errorf("privileges of node: %s", got)
+		return
+	}
+	t.Log("no new privileges for all processes of node")
+}
+
 // The kernel must refuse a new user namespace, and only because of its limit. Another error would prove nothing.
 func (s session) checkNamespaces(t *testing.T) {
 	t.Helper()
@@ -562,6 +581,7 @@ func TestAppleSession(t *testing.T) {
 	// A usual command that must not cut off the editor.
 	s.must(t, "exec", "--user", "node", vm, "sh", "-c", "find /tmp -mindepth 1 -delete; test -z \"$(ls -A /tmp)\"")
 	s.checkEditor(t, c.String())
+	s.checkPrivileges(t)
 	// The reason why the editor does not start must be in the log.
 	const broken = `mkdir -p /tmp/home/.bashrc
 if HOME=/tmp/home CLONEJAIL_TOKEN=x /opt/clonejail/start.sh repo; then exit 1; fi
@@ -578,7 +598,7 @@ grep -q '^cp: .*\.bashrc' /tmp/home/.clonejail.log`
 	c.press(t, "\x11")
 	c.expect(t, "last line")
 	// The command that shows the log can fail alone. The editor still works, so the session must go on.
-	command := "^container exec --user node " + vm + " sh -c .*tail"
+	command := "^container exec --user node " + vm + " .* tail "
 	if err := exec.Command("/usr/bin/pkill", "-KILL", "-f", command).Run(); err != nil {
 		t.Fatal("no command for the log:", err)
 	}

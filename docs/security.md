@@ -20,6 +20,7 @@ the local image, the tools in it and other processes of your account.
   and `/dev/shm` (64 MB). The root disk has no limit, so nothing on it is writable for `node`, and the image has no setuid programs.
   The main process does not belong to `node`, because its output ends in a file on the Mac that has no limit. The editor
   writes its log to a file in the home directory, and clonejail shows it.
+  The editor, all programs that it starts and the command that shows its log run with `no_new_privs`.
 - Both VMs mount `/work`, `/tmp` and the home directory with `nosuid` and `nodev`.
 - The kernel of both VMs allows no user namespaces, so `node` cannot become root in a new one. Programs that need them,
   for example the sandbox of Chromium, do not work there.
@@ -36,7 +37,7 @@ the local image, the tools in it and other processes of your account.
 ## Known limits
 
 - A vulnerability in the hypervisor, VM kernel, container runtime, image or browser can break isolation.
-  The program makes no guarantee about seccomp or no-new-privileges in the editor VM.
+  The editor VM has no seccomp filter, because Apple container has no option for it.
 - Git, npm, pnpm and Bun parse hostile files with public network access. The firewall does not block public services.
   With `--no-install` only Git does.
 - The startup probe cannot detect later changes. There is no independent comparison of the full VM configuration.
