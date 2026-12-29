@@ -1,3 +1,18 @@
+## [0.5.2](https://github.com/rapaglaz/clonejail/compare/v0.5.1...v0.5.2) (2026-12-29)
+
+### Bug Fixes
+
+* disable user namespaces in both VMs ([#53](https://github.com/rapaglaz/clonejail/issues/53)) ([483a9ce](https://github.com/rapaglaz/clonejail/commit/483a9ce4df28a9f7a8e8699325df7a0c95e0b4b1))
+* keep a finished download when the terminal is stopped ([#48](https://github.com/rapaglaz/clonejail/issues/48)) ([419fc3c](https://github.com/rapaglaz/clonejail/commit/419fc3ce921f1f7c4e03516d50da1373b064cbc9))
+* keep an image builder that was stopped ([#50](https://github.com/rapaglaz/clonejail/issues/50)) ([749bc87](https://github.com/rapaglaz/clonejail/commit/749bc878eaf3d27a632583ab2cb4f91790efe371))
+* keep the ports open and name a silent editor ([#51](https://github.com/rapaglaz/clonejail/issues/51)) ([ccf3c49](https://github.com/rapaglaz/clonejail/commit/ccf3c49a5237b8449170183a3e01ea113b0774ed))
+* mount writable places with nosuid and nodev ([#54](https://github.com/rapaglaz/clonejail/issues/54)) ([ac2f679](https://github.com/rapaglaz/clonejail/commit/ac2f679d7d0f96715fe3dce9ee8002a1d81144cd))
+* refuse links to other pages of GitHub ([#52](https://github.com/rapaglaz/clonejail/issues/52)) ([624ea05](https://github.com/rapaglaz/clonejail/commit/624ea059e8d902e343684fcdebdf869dd6e95925))
+* remove the VM after Ctrl+\ ([#49](https://github.com/rapaglaz/clonejail/issues/49)) ([668e13d](https://github.com/rapaglaz/clonejail/commit/668e13d8e5ad41a777143ddd5a2effe513321a2c))
+* remove the mise task from the fish instructions ([#47](https://github.com/rapaglaz/clonejail/issues/47)) ([4f6d5ad](https://github.com/rapaglaz/clonejail/commit/4f6d5adc1e739381395ea79d77c38e15e2731682))
+* set no_new_privs for the editor ([#55](https://github.com/rapaglaz/clonejail/issues/55)) ([2cfefb3](https://github.com/rapaglaz/clonejail/commit/2cfefb3ac0151b764461fbfa3769608d7ad62b45))
+* warn about a builder that may still run after a failed build ([#56](https://github.com/rapaglaz/clonejail/issues/56)) ([2e25529](https://github.com/rapaglaz/clonejail/commit/2e2552950874268a3276ccf12a53aa085cfcf84d))
+
 ## [0.5.1](https://github.com/rapaglaz/clonejail/compare/v0.5.0...v0.5.1) (2026-12-28)
 
 ### Bug Fixes
