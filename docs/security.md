@@ -20,6 +20,7 @@ the local image, the tools in it and other processes of your account.
   and `/dev/shm` (64 MB). The root disk has no limit, so nothing on it is writable for `node`, and the image has no setuid programs.
   The main process does not belong to `node`, because its output ends in a file on the Mac that has no limit. The editor
   writes its log to a file in the home directory, and clonejail shows it.
+- Both VMs mount `/work`, `/tmp` and the home directory with `nosuid` and `nodev`.
 - The kernel of both VMs allows no user namespaces, so `node` cannot become root in a new one. Programs that need them,
   for example the sandbox of Chromium, do not work there.
 - A probe inside the VM runs once before the local ports open. A failed, missing or inconclusive result stops
@@ -40,6 +41,8 @@ the local image, the tools in it and other processes of your account.
   With `--no-install` only Git does.
 - The startup probe cannot detect later changes. There is no independent comparison of the full VM configuration.
 - The probe does not check the limit of user namespaces. If a later kernel ignores the argument that sets it, no message
+  appears. Only `mise run isolation` detects this.
+- The probe does not check `nosuid` and `nodev`. If another version of Apple container ignores these options, no message
   appears. Only `mise run isolation` detects this.
 - The browser runs on the Mac and has network access. Pages can send data out or try to reach local services.
   Private windows of one browser can share cookies, including cookies for different ports on 127.0.0.1.

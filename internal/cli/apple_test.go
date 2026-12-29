@@ -299,6 +299,7 @@ export PATH="/tmp/tools:$PATH"
 	}{
 		{name: "closed directory in the cache", script: tools + "/opt/clonejail/fetch.sh https://example.com/o/x && test -f repo/package.json && test ! -e /work/.cache && echo complete", want: "complete"},
 		{name: "cache not deleted", script: tools + "printf '%s\n' '#!/bin/sh' 'exit 1' >/tmp/tools/rm; chmod +x /tmp/tools/rm\n/opt/clonejail/fetch.sh https://example.com/o/x", want: "CLONEJAIL_SKIPPED the cache"},
+		{name: "mount options", script: "for place in /work /tmp /home/node; do grep -E \"^[^ ]+ $place [^ ]+ [^ ]*nosuid,nodev\" /proc/mounts || exit 1; done; echo complete", want: "complete"},
 		{name: "too much output", script: `head -c 30000000 /dev/zero | tr '\0' x; echo; echo 'the last message'; exit 7`, want: "the last message", status: 7, size: 10 << 20},
 		{name: "process left in the background", script: "(setsid sleep 60 &); sleep 60 & echo started; exit 7", want: "started", status: 7},
 	} {
@@ -411,6 +412,23 @@ head -c 65536 /dev/zero >/tmp/filler && rm /tmp/filler && echo "control written"
 	if got := s.must(t, "exec", "--user", "node", vm, "sh", "-c", write); got != "control written\n" {
 		t.Errorf("root disk: %s", got)
 	}
+	const options = `for place in /work /tmp /home/node /dev/shm; do
+    grep -Eq "^[^ ]+ $place [^ ]+ [^ ]*nosuid,nodev" /proc/mounts || echo "$place without nosuid,nodev"
+done
+for dir in /work /tmp; do
+    cp /usr/bin/id "$dir/setuid"
+    chmod 4755 "$dir/setuid"
+    test -u "$dir/setuid" && echo "$dir ready"
+done`
+	if got := s.must(t, "exec", "--user", "node", vm, "sh", "-c", options); got != "/work ready\n/tmp ready\n" {
+		t.Errorf("mount options: %s", got)
+	}
+	// The programs belong to node. Another user who runs them must stay the same user.
+	const setuid = `for dir in /work /tmp; do test "$("$dir/setuid" -un)" = bridge || echo "setuid works in $dir"; done; echo checked`
+	if got := s.must(t, "exec", "--user", "bridge", "--workdir", "/", vm, "sh", "-c", setuid); got != "checked\n" {
+		t.Errorf("setuid programs: %s", got)
+	}
+	s.must(t, "exec", "--user", "node", vm, "rm", "/work/setuid", "/tmp/setuid")
 	// Apple container saves the output of the main process on the Mac without a limit.
 	const output = `for stream in /proc/[0-9]*/fd/[12]; do (echo "written to a stream" >>"$stream") 2>/dev/null; done; true`
 	s.must(t, "exec", "--user", "node", vm, "sh", "-c", output)
