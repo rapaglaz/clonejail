@@ -450,21 +450,23 @@ grep -qxF 'ok   no access to the log on the Mac' /tmp/unclear`
 	}
 }
 
-// All programs that the editor starts inherit no_new_privs, and none of them can remove it.
+// Code in the editor can write to the memory of each process of node, so one process without no_new_privs is enough to avoid it.
 func (s session) checkPrivileges(t *testing.T) {
 	t.Helper()
-	// The terminals are children of the server, so the check needs both processes. The brackets keep pgrep from finding this shell.
-	const privileges = `editor="$(pgrep -x code)" || echo "no editor"
-server="$(pgrep -f 'server-main[.]js')" || echo "no server"
-for pid in $editor $server; do
-    grep -qx 'NoNewPrivs:[[:space:]]*1' "/proc/$pid/status" || echo "$(cat "/proc/$pid/comm") without no_new_privs"
+	// The first three lines are the control. The brackets keep pgrep from finding this shell, which has the flag too.
+	const privileges = `pgrep -x code >/dev/null || echo "no editor"
+pgrep -f 'server-main[.]js' >/dev/null || echo "no server"
+pgrep -x tail >/dev/null || echo "no command for the log"
+for pid in $(pgrep -u node); do
+    flag="$(grep '^NoNewPrivs:' "/proc/$pid/status" 2>/dev/null)" || continue # it ended
+    case "$flag" in *1) ;; *) echo "$(cat "/proc/$pid/comm") without no_new_privs" ;; esac
 done
 echo checked`
-	if got := s.must(t, "exec", "--user", "node", s.name("vm"), "sh", "-c", privileges); got != "checked\n" {
-		t.Errorf("privileges of the editor: %s", got)
+	if got := s.must(t, "exec", "--user", "node", s.name("vm"), "setpriv", "--no-new-privs", "sh", "-c", privileges); got != "checked\n" {
+		t.Errorf("privileges of node: %s", got)
 		return
 	}
-	t.Log("no new privileges for the editor and its server")
+	t.Log("no new privileges for all processes of node")
 }
 
 // The kernel must refuse a new user namespace, and only because of its limit. Another error would prove nothing.
@@ -584,7 +586,7 @@ grep -q '^cp: .*\.bashrc' /tmp/home/.clonejail.log`
 	c.press(t, "\x11")
 	c.expect(t, "last line")
 	// The command that shows the log can fail alone. The editor still works, so the session must go on.
-	command := "^container exec --user node " + vm + " sh -c .*tail"
+	command := "^container exec --user node " + vm + " .* tail "
 	if err := exec.Command("/usr/bin/pkill", "-KILL", "-f", command).Run(); err != nil {
 		t.Fatal("no command for the log:", err)
 	}

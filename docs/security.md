@@ -20,7 +20,7 @@ the local image, the tools in it and other processes of your account.
   and `/dev/shm` (64 MB). The root disk has no limit, so nothing on it is writable for `node`, and the image has no setuid programs.
   The main process does not belong to `node`, because its output ends in a file on the Mac that has no limit. The editor
   writes its log to a file in the home directory, and clonejail shows it.
-  The editor and all programs that it starts run with `no_new_privs`.
+  The editor, all programs that it starts and the command that shows its log run with `no_new_privs`.
 - Both VMs mount `/work`, `/tmp` and the home directory with `nosuid` and `nodev`.
 - The kernel of both VMs allows no user namespaces, so `node` cannot become root in a new one. Programs that need them,
   for example the sandbox of Chromium, do not work there.

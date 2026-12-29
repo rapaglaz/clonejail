@@ -324,6 +324,7 @@ func fake(dir string, args []string) int {
 		write("token", os.Getenv("CLONEJAIL_TOKEN"))
 		write("socket", read("published"))
 	case args[0] == "exec" && strings.HasSuffix(call, " tail -n +1 -f "+editorLog):
+		write("followed", call)
 		fmt.Print("VM says " + os.Getenv("CJ_LOG") + "\n")
 		fmt.Println("token " + read("token"))
 		if fault == "logs" {
@@ -805,6 +806,9 @@ func TestSession(t *testing.T) {
 				if !strings.Contains(calls, part) {
 					t.Fatal(part, calls)
 				}
+			}
+			if got := f.wait(t, "followed"); !strings.Contains(got, "exec --user node clonejail-"+f.get("owner")+"-vm setpriv --no-new-privs sh -c ") {
+				t.Errorf("log of the editor without no_new_privs: %s", got)
 			}
 			// Both VMs share options, so each needs a check of its own command.
 			for role, parts := range map[string][]string{
