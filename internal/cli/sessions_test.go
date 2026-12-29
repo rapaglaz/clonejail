@@ -353,7 +353,7 @@ func TestEndInStoppedTerminal(t *testing.T) {
 		stop  time.Duration
 	}{
 		{"fetch", 6 * time.Second}, // longer than downloadLimit, because the download itself was in time
-		{"probe", 2 * time.Second},
+		{"probe", 6 * time.Second}, // longer than probeLimit
 	} {
 		t.Run(test.stage, func(t *testing.T) {
 			f := setup(t, "short-"+test.stage)

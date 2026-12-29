@@ -39,7 +39,7 @@ func TestMain(m *testing.M) {
 			if os.Getenv("CJ_FAULT") == "silent-editor" {
 				editorLimit = 2 * time.Second
 			}
-			if os.Getenv("CJ_FAULT") == "short-probe-fails" {
+			if slices.Contains([]string{"short-probe", "short-probe-fails"}, os.Getenv("CJ_FAULT")) {
 				probeLimit = 5 * time.Second
 			}
 			if os.Getenv("CJ_FAULT") == "short-fetch" {
@@ -202,12 +202,15 @@ func fake(dir string, args []string) int {
 				return 3
 			}
 		}
-		if fault == "build" {
+		if fault == "build" || fault == "stopped-build-start" {
 			return 1
 		}
 		pause("build-start")
-		if fault == "hang-build" {
+		if fault == "hang-build" || fault == "stopped-build" {
 			write("builder-runs", "yes")
+		}
+		if fault == "stopped-build" {
+			return 1
 		}
 		pause("build")
 	case args[0] == "builder":
@@ -296,7 +299,7 @@ func fake(dir string, args []string) int {
 			kind = "volumes"
 		}
 		rows := []any{map[string]any{"id": "unrelated", "configuration": map[string]any{"labels": map[string]string{}}}}
-		state := map[string]string{"builder": "running", "builder-stopped": "stopped", "hang-build": "stopped", "hang-build-start": "stopped"}[fault]
+		state := map[string]string{"builder": "running", "builder-stopped": "stopped", "hang-build": "stopped", "hang-build-start": "stopped", "stopped-build": "stopped", "stopped-build-start": "stopped"}[fault]
 		if read("builder-runs") != "" {
 			state = "running"
 		}
@@ -607,6 +610,27 @@ func TestBuilder(t *testing.T) {
 			_, cleanup, _ := strings.Cut(build, "\n")
 			if (err != nil) != (fault == "build") || !built || cleanup != want {
 				t.Fatalf("%v, cleanup %q\n%s", err, cleanup, f.get("calls"))
+			}
+		})
+	}
+}
+
+// After a normal failure the cache of the user is worth more than a VM that perhaps still starts, so a message names that VM.
+func TestFailedBuild(t *testing.T) {
+	for _, fault := range []string{"stopped-build", "stopped-build-start"} {
+		t.Run(fault, func(t *testing.T) {
+			f := setup(t, fault)
+			var out strings.Builder
+			if err := (session{out: newScreen(&out)}).build(t.Context()); err == nil {
+				t.Fatal("control: the build did not fail")
+			}
+			_, build, _ := strings.Cut(f.get("calls"), "\nbuild ")
+			_, cleanup, _ := strings.Cut(build, "\n")
+			if cleanup = strings.ReplaceAll(cleanup, "list --all --format json\n", ""); cleanup != "builder stop\n" {
+				t.Fatalf("cleanup %q", cleanup)
+			}
+			if strings.Contains(out.String(), "container builder delete --force") != (fault == "stopped-build-start") {
+				t.Fatalf("message %q", out.String())
 			}
 		})
 	}
