@@ -214,13 +214,18 @@ func (s session) build(ctx context.Context, options ...string) error {
 		cleanup = []string{"stop"}
 	}
 	var left error
-	lost := false
+	lost, unclear := false, false
 	if len(cleanup) == 1 && err != nil {
-		// A builder that is still starting is "stopped" in the list too. Then "builder stop" reports success and leaves its VM, so
-		// only a running one can be kept.
+		// A builder that is still starting is "stopped" in the list too. Then "builder stop" reports success and leaves its VM.
+		// After an interruption it is probably starting, so it is removed. After another failure it perhaps never started, and its
+		// cache cannot be restored, so the user decides.
 		now, unknown := s.resources(context.Background(), false)
 		if left = unknown; unknown == nil && now["buildkit"].Status.State != "running" {
-			cleanup, lost = []string{"stop", "delete"}, true
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				cleanup, lost = []string{"stop", "delete"}, true
+			} else {
+				unclear = true
+			}
 		}
 	}
 	if len(cleanup) > 0 {
@@ -232,6 +237,8 @@ func (s session) build(ctx context.Context, options ...string) error {
 			s.out.warn("The image builder could not be stopped or removed: %v", left)
 		} else if lost {
 			s.out.warn("The image builder was removed with its cache, because it was not running yet. The next build creates a new one.")
+		} else if unclear {
+			s.out.warn("The image builder was not running after the failed build, but its VM may still run. This command removes it with its cache:\n  container builder delete --force")
 		}
 	}
 	return err

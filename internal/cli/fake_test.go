@@ -622,9 +622,9 @@ func TestBuilder(t *testing.T) {
 	}
 }
 
-// A build that fails on its own can leave a builder that is starting, like an interrupted one.
+// After a normal failure the cache of the user is worth more than a VM that perhaps still starts, so a message names that VM.
 func TestFailedBuild(t *testing.T) {
-	for fault, want := range map[string]string{"stopped-build": "builder stop\n", "stopped-build-start": "builder stop\nbuilder delete\n"} {
+	for _, fault := range []string{"stopped-build", "stopped-build-start"} {
 		t.Run(fault, func(t *testing.T) {
 			f := setup(t, fault)
 			var out strings.Builder
@@ -633,10 +633,10 @@ func TestFailedBuild(t *testing.T) {
 			}
 			_, build, _ := strings.Cut(f.get("calls"), "\nbuild ")
 			_, cleanup, _ := strings.Cut(build, "\n")
-			if cleanup = strings.ReplaceAll(cleanup, "list --all --format json\n", ""); cleanup != want {
+			if cleanup = strings.ReplaceAll(cleanup, "list --all --format json\n", ""); cleanup != "builder stop\n" {
 				t.Fatalf("cleanup %q", cleanup)
 			}
-			if strings.Contains(out.String(), "removed with its cache") != strings.Contains(want, "delete") {
+			if strings.Contains(out.String(), "container builder delete --force") != (fault == "stopped-build-start") {
 				t.Fatalf("message %q", out.String())
 			}
 		})
