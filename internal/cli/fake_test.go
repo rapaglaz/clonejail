@@ -570,11 +570,11 @@ func TestMergeRequest(t *testing.T) {
 	if calls := f.get("calls"); calls != "" {
 		t.Error("engine called for an unsupported link", calls)
 	}
-	// Repositories in groups of GitLab can have similar names. On another host the end .git tells them apart from Forgejo.
+	// Repositories in groups of GitLab can have similar names. The end .git tells the others apart from a request.
 	for _, link := range []string{
 		"https://gitlab.com/a/b/pulls", "https://gitlab.com/a/b/pulls/x", "https://gitlab.com/a/b/pulls/2048-game",
 		"https://gitlab.com/a/b/pulls/2048", "https://www.gitlab.com/a/b/pulls/2048", "https://GitLab.com/a/b/pulls/2048",
-		"https://git.example.com/a/b/pulls/2048.git", "https://gitlab.com/a/merge_requests", "https://bitbucket.org/o/pull-requests",
+		"https://git.example.com/a/b/pulls/2048.git", "https://gitlab.com/a/b/merge_requests/2048.git", "https://gitlab.com/a/merge_requests", "https://bitbucket.org/o/pull-requests",
 	} {
 		f := setup(t, "download")
 		if status, _, msg := run(link); status != 1 || !strings.Contains(f.get("calls"), "fetch.sh "+link+"\n") {
