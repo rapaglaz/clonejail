@@ -387,8 +387,8 @@ func (s session) runVM(ctx context.Context) error {
 	if err := s.require(ctx, "vm"); err != nil {
 		return err
 	}
-	probe := &vmLog{out: s.out, want: "ok   no network interface"}
-	if err := s.container(ctx, probeLimit, probe, "exec", "--user", "node", s.name("vm"), "node", scripts+"probe.js"); err != nil || !probe.answered() {
+	var probe strings.Builder
+	if err := s.container(ctx, probeLimit, &vmLog{out: s.out, copy: &probe}, "exec", "--user", "node", s.name("vm"), "node", scripts+"probe.js"); err != nil || !strings.Contains(probe.String(), "ok   no network interface") {
 		return errors.Join(errors.New("isolation check failed"), err)
 	}
 	s.out.done("Isolation checked")

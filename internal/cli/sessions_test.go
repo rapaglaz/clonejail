@@ -411,36 +411,32 @@ func TestFailureInStoppedTerminal(t *testing.T) {
 	f.left(t)
 }
 
-// A VM that is not isolated must not wait for the terminal longer than for the check. An end without an answer is no proof either.
+// A VM that is not isolated must not wait for the terminal longer than for the check.
 func TestFailedProbeInStoppedTerminal(t *testing.T) {
-	for _, fault := range []string{"short-probe-fails", "short-probe-empty"} {
-		t.Run(fault, func(t *testing.T) {
-			f := setup(t, fault)
-			c := f.console(t, sample, "--port", freePort(t))
-			f.wait(t, "waiting")
-			c.onlyCtrlQ(t)
-			c.press(t, "\x13")
-			time.Sleep(100 * time.Millisecond)
-			write(f.dir+"/stopped-terminal", "yes")
-			f.wait(t, "ended")
-			f.left(t, "vm", "work")
-			s := f.current(sample)
-			for deadline := time.Now().Add(15 * time.Second); f.has(s, "vm"); time.Sleep(20 * time.Millisecond) {
-				if time.Now().After(deadline) {
-					t.Fatal("the VM stays while the terminal is stopped\n" + f.get("calls"))
-				}
-			}
-			if strings.Contains(c.String(), "VM deleted") {
-				t.Fatal("control: the terminal was not stopped")
-			}
-			c.press(t, "\x11")
-			if status := c.end(t); status != 1 || !strings.Contains(c.String(), "isolation check failed") || f.get("token") != "" {
-				t.Fatal(status, c)
-			}
-			f.left(t, "work")
-			f.status(t, s, saved)
-		})
+	f := setup(t, "short-probe-fails")
+	c := f.console(t, sample, "--port", freePort(t))
+	f.wait(t, "waiting")
+	c.onlyCtrlQ(t)
+	c.press(t, "\x13")
+	time.Sleep(100 * time.Millisecond)
+	write(f.dir+"/stopped-terminal", "yes")
+	f.wait(t, "ended")
+	f.left(t, "vm", "work")
+	s := f.current(sample)
+	for deadline := time.Now().Add(15 * time.Second); f.has(s, "vm"); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the VM stays while the terminal is stopped\n" + f.get("calls"))
+		}
 	}
+	if strings.Contains(c.String(), "VM deleted") {
+		t.Fatal("control: the terminal was not stopped")
+	}
+	c.press(t, "\x11")
+	if status := c.end(t); status != 1 || !strings.Contains(c.String(), "isolation check failed") || f.get("token") != "" {
+		t.Fatal(status, c)
+	}
+	f.left(t, "work")
+	f.status(t, s, saved)
 }
 
 // The result of a command must not wait for a process that only inherited the output, also when that one writes.

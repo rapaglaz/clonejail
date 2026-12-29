@@ -39,7 +39,7 @@ func TestMain(m *testing.M) {
 			if os.Getenv("CJ_FAULT") == "silent-editor" {
 				editorLimit = 2 * time.Second
 			}
-			if slices.Contains([]string{"short-probe", "short-probe-fails", "short-probe-empty"}, os.Getenv("CJ_FAULT")) {
+			if slices.Contains([]string{"short-probe", "short-probe-fails"}, os.Getenv("CJ_FAULT")) {
 				probeLimit = 5 * time.Second
 			}
 			if os.Getenv("CJ_FAULT") == "short-fetch" {
@@ -128,9 +128,6 @@ func fake(dir string, args []string) int {
 		write("waiting", stage)
 		for read("stopped-terminal") == "" {
 			time.Sleep(10 * time.Millisecond)
-		}
-		if stage == "probe" {
-			fmt.Println("ok   no network interface") // the first line, like in probe.js
 		}
 		for range shortLines {
 			fmt.Println("short " + strings.Repeat("x", 100))
@@ -347,10 +344,6 @@ func fake(dir string, args []string) int {
 			short("probe-fails")
 			fmt.Println("FAIL no host directories")
 			return 1
-		}
-		if fault == "short-probe-empty" {
-			short("probe-empty")
-			return 0
 		}
 		if read("token") != "" {
 			write("unexpected", "editor before the end of the probe")

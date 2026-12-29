@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -95,22 +94,16 @@ func (o *screen) result(format string, args ...any) {
 type vmLog struct {
 	out   *screen
 	token string
-	want  string // optional, the answer that the probe must give
-	text  []byte // only with want
+	copy  *strings.Builder // optional, for the answer of the probe
 	line  []byte
 	cut   bool
-	found atomic.Bool
 	// silent drops the lines of a log that nobody waits for any more. They could appear next to a question.
 	silent atomic.Bool
 }
 
-func (l *vmLog) answered() bool { return l.want == "" || l.found.Load() }
-
 func (l *vmLog) Write(p []byte) (int, error) {
-	// Before the terminal, because a stopped one would hide an answer that is already there.
-	if !l.answered() {
-		l.text = append(l.text, p...)
-		l.found.Store(bytes.Contains(l.text, []byte(l.want)))
+	if l.copy != nil {
+		l.copy.Write(p)
 	}
 	for _, b := range p {
 		switch {
