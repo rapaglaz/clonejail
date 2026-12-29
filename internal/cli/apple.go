@@ -134,7 +134,8 @@ func (o *output) copy(to io.Writer, r *os.File) {
 }
 
 // wait follows the end of the command. After a success the output can wait for a stopped terminal until the session ends. The output
-// of a failure has the reason, but a VM can still run, so it waits only until the limit of the command, which ctx has.
+// of a failure has the reason, but a VM can still run, so it waits only until the limit of the command, which ctx has. The same
+// is true for a probe without its answer.
 func (o *output) wait(session, ctx context.Context, err error, log *vmLog) error {
 	o.ended.Store(true)
 	closeAll(o.writers)
@@ -144,13 +145,18 @@ func (o *output) wait(session, ctx context.Context, err error, log *vmLog) error
 	if log == nil {
 		<-o.copied
 	} else {
-		end := session.Done()
-		if err != nil {
-			end = ctx.Done()
-		}
 		select {
 		case <-o.copied:
-		case <-end:
+		case <-ctx.Done():
+			if err == nil && !log.answered() {
+				err = ctx.Err()
+			}
+			if err == nil {
+				select {
+				case <-o.copied:
+				case <-session.Done():
+				}
+			}
 		}
 		select {
 		case <-o.copied:

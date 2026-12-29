@@ -215,7 +215,7 @@ func (s session) build(ctx context.Context, options ...string) error {
 	}
 	var left error
 	lost := false
-	if len(cleanup) == 1 && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+	if len(cleanup) == 1 && err != nil {
 		// A builder that is still starting is "stopped" in the list too. Then "builder stop" reports success and leaves its VM, so
 		// only a running one can be kept.
 		now, unknown := s.resources(context.Background(), false)
@@ -380,8 +380,8 @@ func (s session) runVM(ctx context.Context) error {
 	if err := s.require(ctx, "vm"); err != nil {
 		return err
 	}
-	var probe strings.Builder
-	if err := s.container(ctx, probeLimit, &vmLog{out: s.out, copy: &probe}, "exec", "--user", "node", s.name("vm"), "node", scripts+"probe.js"); err != nil || !strings.Contains(probe.String(), "ok   no network interface") {
+	probe := &vmLog{out: s.out, want: "ok   no network interface"}
+	if err := s.container(ctx, probeLimit, probe, "exec", "--user", "node", s.name("vm"), "node", scripts+"probe.js"); err != nil || !probe.answered() {
 		return errors.Join(errors.New("isolation check failed"), err)
 	}
 	s.out.done("Isolation checked")
