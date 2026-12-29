@@ -42,6 +42,8 @@ the local image, the tools in it and other processes of your account.
 - The startup probe cannot detect later changes. There is no independent comparison of the full VM configuration.
 - The probe does not check the limit of user namespaces. If a later kernel ignores the argument that sets it, no message
   appears. Only `mise run isolation` detects this.
+- The probe does not check `nosuid` and `nodev`. If another version of Apple container ignores these options, no message
+  appears. Only `mise run isolation` detects this.
 - The browser runs on the Mac and has network access. Pages can send data out or try to reach local services.
   Private windows of one browser can share cookies, including cookies for different ports on 127.0.0.1.
   Close other private windows before use. Avoid concurrent sessions and close all private windows afterwards.
