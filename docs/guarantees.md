@@ -9,6 +9,8 @@ of the installed Apple container and the local image. CI runs only the first gro
 | --- | --- | --- |
 | Unsupported option, engine, URL with credentials, invalid port or browser, an option without a value or given twice | Refuse before calling the engine | `TestWrongArguments`, `TestArguments` |
 | A link to one commit, a range or a comment of a pull or merge request, or with a query | Refuse before calling the engine and name the supported link. The session could show another revision | `TestPullRequest`, `TestMergeRequest` |
+| A link to a pull request of Bitbucket, or to a merge request of GitLab in the old form without `/-/` | Refuse before calling the engine and name the supported link | `TestMergeRequest` |
+| A repository on gitlab.com in a group `pulls` whose name is only a number | It is no pull request. A session that an earlier version saved keeps its name | `TestMergeRequest`, `TestTitle` |
 | A link to another page of GitHub, for example a branch, a file or an issue | Refuse before calling the engine and name the supported link | `TestGitHubPage` |
 | `--no-install` with a command that downloads nothing, for example `open` | Refuse before calling the engine | `TestWrongArguments` |
 | `--no-install` with a URL | The download gets the option | `TestNoInstall` |
@@ -118,7 +120,8 @@ delete a cache that contains a closed directory, and it must keep the code when 
 
 `TestApplePullRequest` downloads a pull or merge request from GitHub, GitLab and Codeberg, which runs Forgejo. Each comes from a fork.
 In a VM without a network, the branch must be at the known commit and must differ from the default branch. The one of GitLab
-is open. If it is closed, the test needs another one, because GitLab deletes the ref after 14 days.
+is open, and the test asks the server for its commit, because its author can still push. If it is closed, the test needs
+another one, because GitLab deletes the ref after 14 days.
 
 `TestAppleDefaultBrowser` asks the real macOS for the default browser and expects the name of an application. It starts no VM.
 

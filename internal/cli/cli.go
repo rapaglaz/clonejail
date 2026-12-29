@@ -54,23 +54,29 @@ var (
 	// GitHub has no groups, so every other depth is a page like a branch or an issue, and Git cannot clone it.
 	githubLink = regexp.MustCompile(`^https://(www\.)?(?i:github\.com)/`)
 	githubRepo = regexp.MustCompile(`^https://[^/]+/[^/]+/[^/]+/?$`)
+	gitlabLink = regexp.MustCompile(`^https://(www\.)?(?i:gitlab\.com)/`)
+	// Git finds no ref for a pull request of Bitbucket.
+	bitbucketPull = regexp.MustCompile(`^https://(www\.)?(?i:bitbucket\.org)/[^/]+/[^/]+/pull-requests([/?#]|$)`)
 
 	// Links to a pull or merge request. "whole" matches one that can be opened: its tabs show the same code, but for one commit
 	// or a range the session would show another revision. "any" matches every address below it, to refuse the others.
 	// GitLab, Forgejo and Gitea run on many hosts, so only the form of the link tells them apart. A repository in a group
-	// of GitLab can be called pulls, so "any" needs a number there.
+	// of GitLab can be called pulls, so "any" needs a number there. On gitlab.com even a number is the name of a repository.
 	requests = []struct {
-		github                     bool
+		on                         func(url string) bool
 		whole, any                 *regexp.Regexp
 		path, ref, branch, example string
 	}{
-		{true, regexp.MustCompile(`^(https://github\.com/[^/]+/[^/]+)/pull/([1-9][0-9]{0,9})(/(files|changes|commits|checks))?/?$`),
+		{githubLink.MatchString, regexp.MustCompile(`^(https://github\.com/[^/]+/[^/]+)/pull/([1-9][0-9]{0,9})(/(files|changes|commits|checks))?/?$`),
 			regexp.MustCompile(`^https://[^/]+/[^/]+/[^/]+/pull(/|$)`),
 			"/pull/", "refs/pull/", "pr-", "pull request, like https://github.com/owner/project/pull/42"},
-		{false, regexp.MustCompile(`^(https://[^/]+(?:/[^/]+){2,})/-/merge_requests/([1-9][0-9]{0,9})(/(diffs|commits|pipelines))?/?$`),
-			regexp.MustCompile(`^https://[^/]+/[^?#]+/-/merge_requests([/?#]|$)`),
+		// Old links have no /-/. GitLab redirects them in a browser, but Git cannot clone them.
+		{func(url string) bool { return !githubLink.MatchString(url) },
+			regexp.MustCompile(`^(https://[^/]+(?:/[^/]+){2,})/-/merge_requests/([1-9][0-9]{0,9})(/(diffs|commits|pipelines))?/?$`),
+			regexp.MustCompile(`^https://[^/]+/([^?#]+/-/merge_requests|[^/]+/[^?#]+/merge_requests/[0-9]+)([/?#]|$)`),
 			"/-/merge_requests/", "refs/merge-requests/", "mr-", "merge request, like https://gitlab.com/owner/project/-/merge_requests/42"},
-		{false, regexp.MustCompile(`^(https://[^/]+/[^/]+/[^/]+)/pulls/([1-9][0-9]{0,9})(/(files|commits))?/?$`),
+		{func(url string) bool { return !githubLink.MatchString(url) && !gitlabLink.MatchString(url) },
+			regexp.MustCompile(`^(https://[^/]+/[^/]+/[^/]+)/pulls/([1-9][0-9]{0,9})(/(files|commits))?/?$`),
 			regexp.MustCompile(`^https://[^/]+/[^/]+/[^/]+/pulls/[0-9]+([/?#]|$)`),
 			"/pulls/", "refs/pull/", "pr-", "pull request, like https://codeberg.org/owner/project/pulls/42"},
 	}
@@ -92,7 +98,7 @@ type origin struct{ repo, link, ref, branch string }
 // source splits the link of a pull or merge request. The new link has no tab.
 func source(url string) origin {
 	for _, r := range requests {
-		if match := r.whole.FindStringSubmatch(url); match != nil && r.github == githubLink.MatchString(url) {
+		if match := r.whole.FindStringSubmatch(url); match != nil && r.on(url) {
 			repo, number := match[1], match[2]
 			return origin{repo, repo + r.path + number, r.ref + number + "/head", r.branch + number}
 		}
@@ -182,9 +188,12 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		from := source(command)
 		// Before validURL, because a link to a comment has a fragment and needs the same hint.
 		for _, r := range requests {
-			if from.ref == "" && r.github == githubLink.MatchString(command) && r.any.MatchString(command) {
+			if from.ref == "" && r.on(command) && r.any.MatchString(command) {
 				return misuse(stderr, "Use the link of the whole "+r.example+", and not", command)
 			}
+		}
+		if bitbucketPull.MatchString(command) {
+			return misuse(stderr, "Pull requests of Bitbucket are not supported. Use the link of the repository, like https://bitbucket.org/owner/project, and not", command)
 		}
 		if from.ref == "" && githubLink.MatchString(command) && !githubRepo.MatchString(command) {
 			return misuse(stderr, "Use the link of the repository, like https://github.com/owner/project, and not", command)

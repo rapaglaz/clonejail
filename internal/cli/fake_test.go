@@ -547,6 +547,11 @@ func TestMergeRequest(t *testing.T) {
 		"https://gitlab.com/o/x/-/merge_requests/42/x":                   "whole merge request",
 		"https://gitlab.com/o/x/-/merge_requests/42#note_1":              "whole merge request",
 		"https://gitlab.com/a/b/x/-/merge_requests/42/diffs?commit_id=a": "whole merge request",
+		"https://gitlab.com/o/-/merge_requests":                          "whole merge request",
+		"https://gitlab.com/o/x/merge_requests/42":                       "whole merge request", // the form before GitLab 12
+		"https://git.example.com/a/b/x/merge_requests/42/diffs":          "whole merge request",
+		"https://bitbucket.org/o/x/pull-requests/42":                     "Pull requests of Bitbucket are not supported",
+		"https://www.bitbucket.org/o/x/pull-requests/42/diff#a":          "Pull requests of Bitbucket are not supported",
 		"https://codeberg.org/o/x/pulls/0":                               "whole pull request",
 		"https://codeberg.org/o/x/pulls/42/commits/7044a8a":              "whole pull request",
 		"https://codeberg.org/o/x/pulls/42/files/a..b":                   "whole pull request",
@@ -565,8 +570,12 @@ func TestMergeRequest(t *testing.T) {
 	if calls := f.get("calls"); calls != "" {
 		t.Error("engine called for an unsupported link", calls)
 	}
-	// Repositories in groups of GitLab can have similar names.
-	for _, link := range []string{"https://gitlab.com/a/b/pulls", "https://gitlab.com/a/b/pulls/x", "https://gitlab.com/a/b/pulls/2048-game"} {
+	// Repositories in groups of GitLab can have similar names. On another host the end .git tells them apart from Forgejo.
+	for _, link := range []string{
+		"https://gitlab.com/a/b/pulls", "https://gitlab.com/a/b/pulls/x", "https://gitlab.com/a/b/pulls/2048-game",
+		"https://gitlab.com/a/b/pulls/2048", "https://www.gitlab.com/a/b/pulls/2048", "https://GitLab.com/a/b/pulls/2048",
+		"https://git.example.com/a/b/pulls/2048.git", "https://gitlab.com/a/merge_requests", "https://bitbucket.org/o/pull-requests",
+	} {
 		f := setup(t, "download")
 		if status, _, msg := run(link); status != 1 || !strings.Contains(f.get("calls"), "fetch.sh "+link+"\n") {
 			t.Errorf("%s: status %d, %s", link, status, msg)

@@ -332,10 +332,11 @@ export PATH="/tmp/tools:$PATH"
 
 // The code of a pull request must be there without a network, together with the default branch for a comparison.
 func TestApplePullRequest(t *testing.T) {
-	// The merge request must stay open, because GitLab deletes the ref 14 days after the end.
+	// The merge request must stay open, because GitLab deletes the ref 14 days after the end. Its author can still push,
+	// so the server names the commit.
 	for _, test := range []struct{ name, url, commit, branch string }{
 		{"GitHub", "https://github.com/octocat/Hello-World/pull/1", "7044a8a032e85b6ab611033b2ac8af7ce85805b2", "pr-1"},
-		{"GitLab", "https://gitlab.com/gitlab-examples/ssh-private-key/-/merge_requests/14", "0d0a4b45d5d3f625d53537eb0c0b045a709f0aab", "mr-14"},
+		{"GitLab", "https://gitlab.com/gitlab-examples/ssh-private-key/-/merge_requests/14", "", "mr-14"},
 		{"Forgejo", "https://codeberg.org/Codeberg/avatars/pulls/8", "03a38cda8e2a495fe44b17ab89a903243e26d982", "pr-8"},
 	} {
 		t.Run(test.name, func(t *testing.T) { checkPullRequest(t, test.url, test.commit, test.branch) })
@@ -346,6 +347,9 @@ func checkPullRequest(t *testing.T, url, commit, branch string) {
 	t.Helper()
 	s := appleSession(t)
 	s.url = url
+	if commit == "" {
+		commit = remoteCommit(t, url)
+	}
 	if err := s.download(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -359,6 +363,19 @@ echo verified`
 	if err := s.launch(t.Context(), "vm", 2*time.Minute, terminal{&out}, "--network", "none", imageTag(), "sh", "-ec", check); err != nil || !strings.Contains(out.String(), "verified") {
 		t.Fatal(err, out.String())
 	}
+}
+
+func remoteCommit(t *testing.T, url string) string {
+	t.Helper()
+	from := source(url)
+	cmd := exec.CommandContext(t.Context(), "git", "ls-remote", "--exit-code", "--", from.repo, from.ref)
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	out, err := cmd.Output()
+	commit, _, _ := strings.Cut(string(out), "\t")
+	if err != nil || !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(commit) {
+		t.Fatalf("%s has no %s, perhaps the request was closed: %v", from.repo, from.ref, err)
+	}
+	return commit
 }
 
 // The server must read the settings and shortcuts of the image, and the cookie must win over the language of the browser.

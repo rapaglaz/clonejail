@@ -11,7 +11,10 @@ clonejail https://codeberg.org/owner/project/pulls/42
 ```
 
 The form of the link decides, so other public servers with GitLab, Forgejo or Gitea work too. For Forgejo and Gitea the owner must
-directly follow the name of the server. Links to a pull request of Bitbucket are not supported, because Git finds no ref for it there.
+directly follow the name of the server. Links to a pull request of Bitbucket are refused, because Git finds no ref for it there.
+
+On your own GitLab server, a repository in a group `pulls` whose name is only a number looks like a pull request of Forgejo.
+Add `.git` to its link, for example `https://git.example.com/group/team/pulls/2048.git`. For gitlab.com this is not needed.
 
 The session has the code of the pull request on the branch `pr-42`, for GitLab `mr-42`, and the dependencies are installed from its lockfile. The link
 of a tab, for example `files`, `commits` or `diffs`, works too, but a link to one commit or to a comment is refused. The code is the state at the
