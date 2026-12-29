@@ -324,6 +324,7 @@ func fake(dir string, args []string) int {
 		write("token", os.Getenv("CLONEJAIL_TOKEN"))
 		write("socket", read("published"))
 	case args[0] == "exec" && strings.HasSuffix(call, " tail -n +1 -f "+editorLog):
+		write("followed", call)
 		fmt.Print("VM says " + os.Getenv("CJ_LOG") + "\n")
 		fmt.Println("token " + read("token"))
 		if fault == "logs" {
@@ -801,10 +802,13 @@ func TestSession(t *testing.T) {
 			socket, token := f.editor(t)
 			link := f.wait(t, "opened")
 			calls := f.get("calls")
-			for _, part := range []string{"/run/clonejail/app.sock 127.0.0.1:" + port, "--incognito --new-window", "exec --user node clonejail-" + f.get("owner") + "-vm node /opt/clonejail/probe.js", "exec -d --user node -e CLONEJAIL_TOKEN clonejail-" + f.get("owner") + "-vm /opt/clonejail/start.sh repo\n"} {
+			for _, part := range []string{"/run/clonejail/app.sock 127.0.0.1:" + port, "--incognito --new-window", "exec --user node clonejail-" + f.get("owner") + "-vm node /opt/clonejail/probe.js", "exec -d --user node -e CLONEJAIL_TOKEN clonejail-" + f.get("owner") + "-vm setpriv --no-new-privs /opt/clonejail/start.sh repo\n"} {
 				if !strings.Contains(calls, part) {
 					t.Fatal(part, calls)
 				}
+			}
+			if got := f.wait(t, "followed"); !strings.Contains(got, "exec --user node clonejail-"+f.get("owner")+"-vm setpriv --no-new-privs sh -c ") {
+				t.Errorf("log of the editor without no_new_privs: %s", got)
 			}
 			// Both VMs share options, so each needs a check of its own command.
 			for role, parts := range map[string][]string{

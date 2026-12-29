@@ -387,7 +387,8 @@ func (s session) runVM(ctx context.Context) error {
 	s.out.done("Isolation checked")
 	// Apple container saves the output of the main process on the Mac without a limit, so start.sh writes to a file in the VM.
 	// A stopped terminal then holds only the command that shows this file, and not the editor.
-	if err := s.container(ctx, time.Minute, io.Discard, "exec", "-d", "--user", "node", "-e", "CLONEJAIL_TOKEN", s.name("vm"), scripts+"start.sh", "repo"); err != nil {
+	// no-new-privs: Apple container has no option for it. The editor passes it on to its terminals and to all programs in them.
+	if err := s.container(ctx, time.Minute, io.Discard, "exec", "-d", "--user", "node", "-e", "CLONEJAIL_TOKEN", s.name("vm"), "setpriv", "--no-new-privs", scripts+"start.sh", "repo"); err != nil {
 		return err
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -397,7 +398,8 @@ func (s session) runVM(ctx context.Context) error {
 	go func() {
 		defer close(followed)
 		// The file may not exist yet. A year means no limit, because the log ends with the session.
-		_ = s.container(ctx, 365*24*time.Hour, &vmLog{out: s.out, token: s.token}, "exec", "--user", "node", s.name("vm"), "sh", "-c", ": >>"+editorLog+"; exec tail -n +1 -f "+editorLog)
+		// no-new-privs: code in the editor can write to the memory of this process, and without the flag it would avoid its own.
+		_ = s.container(ctx, 365*24*time.Hour, &vmLog{out: s.out, token: s.token}, "exec", "--user", "node", s.name("vm"), "setpriv", "--no-new-privs", "sh", "-c", ": >>"+editorLog+"; exec tail -n +1 -f "+editorLog)
 		if ctx.Err() == nil {
 			s.out.warn("The log of the editor ended, the session continues while the VM runs.")
 		}
