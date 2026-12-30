@@ -85,6 +85,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 | A process that a command leaves in the background keeps its output open or writes to it | The result counts after at most one second of waiting, with the whole output of the command | `TestHelperProcess` |
 | The session ends while the terminal is stopped and the log of the VM waits for it | Remove the VM, and an unfinished download, without waiting for the terminal. The messages and the question appear when it continues, without more lines of the log. The rest of the log can be lost | `TestStoppedTerminal`, `TestSilentLog`, `TestAppleSession` |
 | Code in the editor VM closes `/work` or `/work/repo`, also for itself | `open` works again, because the main process does not start in `/work` and the start of the editor opens both | `TestSession`, `TestAppleSession` |
+| Code in the editor VM renames or deletes `/work/repo`, or replaces it with something that cannot be opened | `open` works again. The editor shows `/work` with the rest of the code, and a warning is in its log | `TestAppleDownloadEnd` |
 | The editor ends on its own | The VM ends with it, and so does the session, unless code in the VM deleted the socket of the editor. The code is kept | `TestAppleSession` |
 | A command in the VM deletes everything in `/tmp` | The editor still accepts new connections | `TestAppleSession` |
 | The editor cannot start, for example because its files cannot be copied | The reason is in the log of the editor | `TestAppleSession` |
@@ -124,6 +125,7 @@ and so must `npm rebuild` if the package is already trusted and the project turn
 `TestAppleDownloadEnd` runs commands in the download VM. One that writes 30 MB must finish, leave about 10 MB and its last message on the Mac
 and keep its status. One that leaves a process in the background must end at once. With fakes for Git, npm and `rm`, the fetch script must
 delete a cache that contains a closed directory, and it must keep the code when the cache cannot be deleted.
+The start script runs with a fake server and must open `/work` when `/work/repo` is missing, a file or a broken link.
 
 `TestApplePullRequest` downloads a pull or merge request from GitHub, GitLab and code.forgejo.org. Each comes from a fork.
 In a VM without a network, the branch must be at the known commit and must differ from the default branch. The one of GitLab

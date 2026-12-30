@@ -24,9 +24,15 @@ mkdir -m 711 "$run"
     chmod 666 "$run/editor.sock"
 ) &
 
-# The volume keeps the modes that code in an earlier VM has set
-chmod u+rwx /work "/work/$1"
-cd "/work/$1"
+# The volume keeps the modes that code in an earlier VM has set. That code can also have renamed or replaced the
+# directory, and then the rest of /work must still be reachable.
+chmod u+rwx /work
+folder="/work/$1"
+if ! { chmod u+rwx "$folder" && cd "$folder"; }; then
+    echo "warning: $folder cannot be opened, so the editor shows /work"
+    folder=/work
+    cd "$folder"
+fi
 # TMPDIR: the server has a socket of its own. settings.json removes the variable from the terminals.
 TMPDIR="$run" exec code serve-web --socket-path "$run/editor.sock" --connection-token-file "$HOME/.clonejail-token" \
-    --accept-server-license-terms --disable-telemetry --default-folder "/work/$1"
+    --accept-server-license-terms --disable-telemetry --default-folder "$folder"
