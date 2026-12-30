@@ -75,6 +75,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 | `open` without the image or the volume | Refuse, download and create nothing | `TestOpenFailures` |
 | A failed list | An error, never "no sessions" | `TestListError` |
 | `update` without consent or with a failed build | The current image stays | `TestUpdate` |
+| The service runs, but macOS does not forward IPv4, for example because of a VPN | `doctor` warns and names the command that turns it on, with status 0 | `TestDoctorNetwork` |
 | `doctor` without the command, service or image | A hint, status 1 and no command that changes something | `TestDoctor` |
 | VM output with control characters, an imitated question, the complete token in a line or an endless line | Filter, prefix, token replaced, limit, no wrapping in the terminal | `TestVMLog`, `TestScreen`, `TestLogOfSession` |
 | The terminal is stopped, for example with Ctrl+S | The log waits in a file of the VM, so the editor continues | `TestAppleSession` |

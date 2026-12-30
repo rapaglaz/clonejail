@@ -14,6 +14,9 @@ import (
 // Tests replace it, because CI can run on an older macOS.
 var macOS = func() (string, error) { return syscall.Sysctl("kern.osproductversion") }
 
+// Tests replace it, because a VPN or a stopped service changes the value on the Mac.
+var forwarding = func() (uint32, error) { return syscall.SysctlUint32("net.inet.ip.forwarding") }
+
 // report prints a sign, a name and a value in columns. Hints follow in lines of their own, so a command can be copied.
 type report struct {
 	ctx     context.Context
@@ -96,6 +99,15 @@ func (s session) examine(ctx context.Context, home string, r *report) {
 		return
 	}
 	r.good("Apple container", "running")
+	// Off is the default of macOS, but the start of the service turns it on. IPv6 has its own value and can still work.
+	if on, err := forwarding(); err != nil {
+		r.odd("Network", fmt.Sprintf("Cannot check the forwarding of IPv4: %v", err))
+	} else if on == 0 {
+		r.odd("Network", "IPv4 of the VMs is not forwarded, so downloads can fail",
+			"A VPN on the Mac can turn it off. Disconnect the VPN, then run: "+command("sudo sysctl -w net.inet.ip.forwarding=1"))
+	} else {
+		r.good("Network", "IPv4 of the VMs is forwarded")
+	}
 	if found, err := s.hasImage(ctx); err != nil {
 		r.bad("Image", fmt.Sprintf("Cannot check the image: %v", err))
 	} else if found {

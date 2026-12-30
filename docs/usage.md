@@ -159,6 +159,18 @@ container volume list --format json
 The state files are in `~/.local/state/clonejail/sessions`. Do not edit or delete them, because a session without
 its file is `unknown`.
 
+## Download without a connection
+
+A VPN on the Mac can turn off the forwarding of IPv4. Then the download VM cannot reach servers like github.com, and the download
+ends after about two minutes with `Could not connect to server`. `clonejail doctor` shows a warning in the line `Network`.
+Disconnect the VPN and turn the forwarding on again:
+
+```sh
+sudo sysctl -w net.inet.ip.forwarding=1
+```
+
+A restart of the Mac resets it too, because the service of Apple container turns it on when it starts.
+
 ## Output in the terminal
 
 Lines of the VM start with `vm │` in the terminal. Text without this prefix comes from clonejail or from Apple container.

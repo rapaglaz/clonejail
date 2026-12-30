@@ -2,6 +2,7 @@ package cli
 
 import (
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -106,6 +107,37 @@ func TestDoctorUnclearService(t *testing.T) {
 	setup(t, "off")
 	if status, out, _ := run("doctor"); status != 1 || !strings.Contains(out, "✗ Apple container  not running\n") {
 		t.Errorf("control: status %d, %s", status, out)
+	}
+}
+
+// A VPN can turn off the forwarding while the service runs. Then a download waits for minutes and names only the server.
+func TestDoctorNetwork(t *testing.T) {
+	real := forwarding
+	t.Cleanup(func() { forwarding = real })
+	for _, test := range []struct {
+		fault string
+		value uint32
+		err   error
+		want  string
+	}{
+		{"", 1, nil, "  ✓ Network          IPv4 of the VMs is forwarded\n"},
+		{"", 0, nil, "  ! Network          IPv4 of the VMs is not forwarded, so downloads can fail\n"},
+		{"", 0, syscall.ENOENT, "  ! Network          Cannot check the forwarding of IPv4: no such file or directory\n"},
+		{"off", 0, nil, ""}, // normal without the service
+	} {
+		setup(t, test.fault)
+		forwarding = func() (uint32, error) { return test.value, test.err }
+		status, out, _ := run("doctor")
+		if !strings.Contains(out, test.want) || strings.Contains(out, "Network") != (test.want != "") {
+			t.Errorf("%+v: %s", test, out)
+		}
+		if off := test.value == 0 && test.err == nil && test.fault == ""; strings.Contains(out, "sudo sysctl -w net.inet.ip.forwarding=1\n") != off {
+			t.Errorf("%+v: wrong advice %s", test, out)
+		}
+		// IPv6 and saved code can still work, so it is only a warning.
+		if test.fault == "" && (status != 0 || !strings.HasSuffix(out, "\nclonejail is ready.\n")) {
+			t.Errorf("%+v: status %d, %s", test, status, out)
+		}
 	}
 }
 
