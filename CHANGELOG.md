@@ -1,3 +1,11 @@
+## [0.6.0](https://github.com/rapaglaz/clonejail/compare/v0.5.2...v0.6.0) (2026-12-30)
+
+### Features
+
+* check user namespaces and mount options before the editor starts ([#59](https://github.com/rapaglaz/clonejail/issues/59)) ([462c82c](https://github.com/rapaglaz/clonejail/commit/462c82cb89d492a2221e862aebdc6102d86cd805))
+* open merge requests of GitLab and Forgejo ([#57](https://github.com/rapaglaz/clonejail/issues/57)) ([8662f55](https://github.com/rapaglaz/clonejail/commit/8662f5588fed1c3ed3584ca857632af94c9f3917))
+* warn about submodules that are not downloaded ([#61](https://github.com/rapaglaz/clonejail/issues/61)) ([c420aed](https://github.com/rapaglaz/clonejail/commit/c420aedb82c5fef486c11412a18cba8755496cf4))
+
 ## [0.5.2](https://github.com/rapaglaz/clonejail/compare/v0.5.1...v0.5.2) (2026-12-29)
 
 ### Bug Fixes
