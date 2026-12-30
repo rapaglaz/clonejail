@@ -344,7 +344,7 @@ func TestApplePullRequest(t *testing.T) {
 	for _, test := range []struct{ name, url, commit, branch string }{
 		{"GitHub", "https://github.com/octocat/Hello-World/pull/1", "7044a8a032e85b6ab611033b2ac8af7ce85805b2", "pr-1"},
 		{"GitLab", "https://gitlab.com/gitlab-examples/ssh-private-key/-/merge_requests/14", "", "mr-14"},
-		{"Forgejo", "https://codeberg.org/Codeberg/avatars/pulls/8", "03a38cda8e2a495fe44b17ab89a903243e26d982", "pr-8"},
+		{"Forgejo", "https://code.forgejo.org/forgejo/actions-proto/pulls/18", "c76734bbf44fdb6cf7cb81669a2d850b18516d09", "pr-18"},
 	} {
 		t.Run(test.name, func(t *testing.T) { checkPullRequest(t, test.url, test.commit, test.branch) })
 	}
