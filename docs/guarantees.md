@@ -88,10 +88,10 @@ of the installed Apple container and the local image. CI runs only the first gro
 | The command that shows the log of the editor fails | A warning, the session continues | `TestLogOfSession`, `TestAppleSession` |
 | Code in the editor VM runs a program that gives it more privileges, for example a setuid program | The editor and the command that shows its log start with `no_new_privs`, and all their programs inherit it. So no process of `node` is left that code could use to avoid it | `TestSession`, `TestAppleSession` |
 | The probe has not passed | The editor server does not start | `TestSession`, `TestFailures` |
-| Code in a VM creates a user namespace to become root in it and to reach more code of the VM kernel | The kernel of both VMs refuses it, the limit of user namespaces is 0 | `TestSession`, `TestAppleDownload`, `TestAppleSession` |
+| Code in a VM creates a user namespace to become root in it and to reach more code of the VM kernel | The kernel of both VMs refuses it, the limit of user namespaces is 0. The editor does not start when the probe finds another limit | `TestSession`, `TestAppleDownload`, `TestAppleSession` |
 | Hostile code fills the disk of the Mac from the editor VM | The main process has its own user, `/tmp` and the home directory have a size limit, and the kernel is silent | `TestSession`, `TestAppleSession` |
 | Hostile code fills the disk of the Mac from the download VM | The root disk is read-only, `/work`, `/tmp` and the home directory have a size limit, only the first 10 MB and the last 4 KB of the output reach the Mac, and the kernel is silent. The download continues after the limit of the output, and its status counts | `TestSession`, `TestAppleDownload`, `TestAppleDownloadEnd` |
-| A setuid program or a device file in `/work`, `/tmp` or the home directory, also from an earlier VM of a saved session | Both VMs mount these places with `nosuid` and `nodev`, so a setuid program does not change the user | `TestSession`, `TestAppleSession`, `TestAppleDownloadEnd` |
+| A setuid program or a device file in `/work`, `/tmp` or the home directory, also from an earlier VM of a saved session | Both VMs mount these places with `nosuid` and `nodev`, so a setuid program does not change the user. The editor does not start when the probe misses one of the options | `TestSession`, `TestAppleSession`, `TestAppleDownloadEnd` |
 | The cache of a package manager cannot be deleted | A warning, the code is kept | `TestAppleDownloadEnd` |
 | The download leaves a process in the background | Stop it, the download ends at once | `TestAppleDownloadEnd` |
 | The VM ends on its own, also before the editor answers | Close the ports, keep the code. Say that the editor ended, or show the last output of the main process. If `open` hangs, this can take about 30 seconds longer | `TestVMStops` |
@@ -109,8 +109,8 @@ It must create a flat `node_modules` in a workspace whose `bunfig.toml` asks for
 With `--no-install` the project that got a lockfile from npm before must stay without one.
 A damaged lockfile, including `bun.lockb`, must keep the code. A failed clone must be an error, and so must a pull request that cannot be fetched or checked out after the clone, also with `--no-install`.
 
-In a separate offline VM without these protections, the probe must detect a writable root disk, access to the log on the Mac and
-the token of the editor in the environment. There, running each postinstall script explicitly must create its marker. Without the protection,
+In a separate offline VM without these protections, the probe must detect a writable root disk, access to the log on the Mac,
+the token of the editor in the environment, the missing limit of user namespaces and the missing mount options. There, running each postinstall script explicitly must create its marker. Without the protection,
 pnpm must run its hook and Bun must run the scanner even with `--ignore-scripts`. A test with `bun test` must read
 the dependency from the flat `node_modules` of the download VM. `bun pm trust` must compile a native module without a network,
 and so must `npm rebuild` if the package is already trusted and the project turns off its scripts.
@@ -138,7 +138,8 @@ Apple container saves on the Mac.
 While the terminal is stopped, the editor must answer, and the last line of the log must appear afterwards.
 When only the command that shows the log is killed, the session must continue and the editor must answer. When the editor ends,
 the VM and the session must end, and the message must name the editor. SIGTERM must remove the VM while the terminal is stopped. After SIGKILL and `clean`, no command that shows the log may be left.
-An access error during the check of a path must give an inconclusive result of the probe.
+An access error during the check of a path must give an inconclusive result of the probe. Without `nosuid` or `nodev` for only one of
+`/work`, `/tmp` and the home directory, the probe must fail. For this the test changes the list of mounts that the probe reads.
 The server must read `image/settings.json`, know its theme and the extension with the shortcuts, and answer a German
 browser in English when the cookie is set.
 After `open` the first file is there, the second one is not, and the VM is still offline.

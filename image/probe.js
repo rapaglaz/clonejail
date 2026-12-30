@@ -88,6 +88,12 @@ const closed = (path, disk) => {
   return true;
 };
 
+// The topmost mount counts, and it is the last one in the list. A place without a mount of its own has the options of the root disk.
+const mountedWith = (text, place, options) => {
+  const mount = text.split('\n').map((line) => line.split(' ')).findLast((fields) => fields[4] === place);
+  return mount !== undefined && options.every((option) => mount[5].split(',').includes(option));
+};
+
 const all = (results) => (results.includes(false) ? false : results.includes(unknown) ? unknown : true);
 
 // Asks a name server for the servers of the root zone. Any answer is one, also an error
@@ -147,6 +153,12 @@ const unresolvable = (name) =>
     ['no name resolution', await unresolvable('example.com')],
     ['not root', process.getuid() !== 0],
     ['no Linux capabilities', readable('/proc/self/status', (text) => /^CapEff:\s*0+$/m.test(text) && /^CapBnd:\s*0+$/m.test(text))],
+    // The kernel ignores an unknown argument without a message, so only the value proves the limit
+    ['no user namespaces', readable('/proc/sys/user/max_user_namespaces', (text) => text.trim() === '0')],
+    [
+      'no setuid programs and devices in writable places',
+      readable('/proc/self/mountinfo', (text) => ['/work', '/tmp', '/home/node'].every((place) => mountedWith(text, place, ['nosuid', 'nodev']))),
+    ],
     ['no host directories', readable('/proc/self/mountinfo', (text) => (/ \/ /.test(text) ? !/ \/(Users|Volumes|private|host_mnt)[/ ]/.test(text) : unknown))],
     ['no Docker socket', absent('/var/run/docker.sock')],
     ['no writable root disk', closed('/')],
