@@ -26,6 +26,7 @@ type session struct {
 	browser      browser
 	in           io.Reader
 	out          *screen
+	messages     *screen // of the container command itself, on stderr, because scripts read stdout
 }
 
 const (
@@ -52,9 +53,10 @@ func (s session) container(session context.Context, limit time.Duration, out io.
 		cmd.Env = append(os.Environ(), "CLONEJAIL_TOKEN="+s.token)
 	}
 	log, _ := out.(*vmLog)
-	messages := io.Writer(terminal{s.out})
-	if log != nil {
-		messages = log // the VM writes to both streams
+	messages := io.Writer(terminal{s.messages})
+	switch out.(type) {
+	case *vmLog, terminal:
+		messages = out // a VM and a build write to both streams, and a single one keeps the order
 	}
 	output, err := copyTo(cmd, out, messages)
 	if err != nil {
@@ -260,11 +262,11 @@ func (s session) remove(ctx context.Context, role string) error {
 func (s session) quietly(removal func(session) error) error {
 	var messages bytes.Buffer
 	quiet := s
-	quiet.out = newScreen(&messages)
+	quiet.messages = newScreen(&messages)
 	err := removal(quiet)
 	if messages.Len() > 0 {
 		// An error here must not make the removal look failed.
-		_, _ = s.out.Write(messages.Bytes())
+		_, _ = s.messages.Write(messages.Bytes())
 	}
 	return err
 }

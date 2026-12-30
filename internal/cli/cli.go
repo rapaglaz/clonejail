@@ -89,6 +89,11 @@ var (
 	helpPlaceholder = regexp.MustCompile(`^(<.*>|[A-Z]+)$`)
 )
 
+// Other names of the commands. Everything after the first check knows only the main name.
+var aliases = map[string]string{
+	"-h": "help", "--help": "help", "--version": "version", "ls": "list", "reopen": "open", "completions": "completion",
+}
+
 // allSessions is not a valid name, so it cannot be confused with a session.
 const allSessions = "--all"
 
@@ -154,14 +159,17 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return misuse(stderr, "Missing URL or command after", args[len(args)-1])
 	}
 	command, rest := words[0], words[1:]
+	if name, ok := aliases[command]; ok {
+		command = name
+	}
 	switch command {
-	case "help", "-h", "--help", "version", "--version", "list", "ls", "update", "doctor":
+	case "help", "version", "list", "update", "doctor":
 	case "clean":
 		if len(rest) == 1 && validName.MatchString(rest[0]) {
 			fmt.Fprintf(stderr, "clean takes no name and keeps saved code. To delete this session with its code:\n  clonejail purge %s\n", rest[0])
 			return 2
 		}
-	case "open", "reopen", "purge":
+	case "open", "purge":
 		if len(rest) == 0 {
 			if command == "purge" {
 				return misuse(stderr, "Missing name or --all after", command)
@@ -172,7 +180,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		if !validName.MatchString(target) && (command != "purge" || target != allSessions) {
 			return misuse(stderr, "Invalid name", target)
 		}
-	case "completion", "completions":
+	case "completion":
 		// One command in each line, because a shell would run "bash|zsh|fish" as a pipe
 		const known = "%s: %q\n  clonejail completion bash\n  clonejail completion zsh\n  clonejail completion fish\n"
 		if len(rest) == 0 {
@@ -186,10 +194,19 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 	default:
 		from := source(command)
+		// A repository in a group can have the same form as a page, and then only the end .git tells them apart.
+		// GitHub has no groups, and GitLab reserves /-/ for pages.
+		link := strings.TrimSuffix(command, "/")
+		unclear := validURL.MatchString(command) && !githubLink.MatchString(command) && !strings.Contains(command, "/-/")
+		repository := unclear && strings.HasSuffix(link, ".git")
 		// Before validURL, because a link to a comment has a fragment and needs the same hint.
 		for _, r := range requests {
-			if from.ref == "" && r.on(command) && r.any.MatchString(command) {
-				return misuse(stderr, "Use the link of the whole "+r.example+", and not", command)
+			if from.ref == "" && !repository && r.on(command) && r.any.MatchString(command) {
+				status := misuse(stderr, "Use the link of the whole "+r.example+", and not", command)
+				if unclear {
+					fmt.Fprintf(stderr, "If it is a repository, add .git to its link:\n  clonejail %s.git\n", link)
+				}
+				return status
 			}
 		}
 		if bitbucketPull.MatchString(command) {
@@ -206,7 +223,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			port = "4200"
 		}
 	}
-	if first != "" && command != "" && command != "open" && command != "reopen" {
+	if first != "" && command != "" && command != "open" {
 		return misuse(stderr, "Unexpected argument", first)
 	}
 	if seen["--no-install"] && command != "" {
@@ -216,7 +233,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return misuse(stderr, "Unexpected argument", rest[0])
 	}
 	// Only these commands open a browser, so a wrong value must not stop the others.
-	if name := os.Getenv(browserVariable); name != "" && chosen.name == "" && (command == "" || command == "open" || command == "reopen") {
+	if name := os.Getenv(browserVariable); name != "" && chosen.name == "" && (command == "" || command == "open") {
 		var ok bool
 		if chosen, ok = browserNamed(name); !ok {
 			return misuse(stderr, "Invalid browser in "+browserVariable, name)
@@ -224,18 +241,18 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	switch command {
-	case "help", "-h", "--help":
+	case "help":
 		out := newScreen(stdout)
 		fmt.Fprint(out, help(out))
 		return 0
-	case "version", "--version":
+	case "version":
 		version := "unknown"
 		if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
 			version = info.Main.Version
 		}
 		fmt.Fprintln(stdout, "clonejail", version)
 		return 0
-	case "completion", "completions":
+	case "completion":
 		// Only a person looks at a terminal. A shell or a file gets the script.
 		if out := newScreen(stdout); out.tty {
 			completionSetup(out, target)
@@ -253,18 +270,18 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	s := session{
 		state: filepath.Join(home, ".local", "state", "clonejail", "sessions"),
-		token: rand.Text(), browser: chosen, in: stdin, out: newScreen(stdout),
+		token: rand.Text(), browser: chosen, in: stdin, out: newScreen(stdout), messages: newScreen(withoutSignal(stderr)),
 	}
 	stop, release := watchSignals()
 	defer release()
 	switch command {
-	case "list", "ls":
+	case "list":
 		err = s.list(stop.first)
 	case "clean":
 		err = s.clean(stop)
 	case "purge":
 		err = s.purge(stop, target)
-	case "open", "reopen":
+	case "open":
 		err = s.reopen(stop, target, port)
 	case "update":
 		err = s.update(stop.first)

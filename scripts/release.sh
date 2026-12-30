@@ -38,12 +38,17 @@ if git rev-parse -q --verify "refs/tags/$version" >/dev/null; then
     fail "The tag $version exists already."
 fi
 
+# Before the tests in the VMs, because they take minutes
+branch="chore/release-$version"
+if git show-ref --verify --quiet "refs/heads/$branch"; then
+    fail "The branch $branch exists already."
+fi
+remote="$(git ls-remote --heads origin "refs/heads/$branch")"
+[[ -z "$remote" ]] || fail "The branch $branch exists already on origin."
+
 mise run isolation
 
-branch="chore/release-$version"
 git switch --quiet -c "$branch"
-# git-cliff can only prepend to a file that exists
-touch CHANGELOG.md
 git cliff --unreleased --tag "$version" --prepend CHANGELOG.md
 git add CHANGELOG.md
 git commit --quiet -S -m "chore(release): $version"

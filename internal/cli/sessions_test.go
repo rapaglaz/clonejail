@@ -447,7 +447,7 @@ func TestHelperProcess(t *testing.T) {
 				setup(t, "helper-"+helper)
 				var text strings.Builder
 				var out io.Writer = &text
-				s := session{out: newScreen(io.Discard)}
+				s := session{messages: newScreen(io.Discard)}
 				if name != "command" {
 					out = &vmLog{out: newScreen(&text)}
 				}
@@ -1166,12 +1166,66 @@ func TestClean(t *testing.T) {
 	}
 }
 
+// The completions and scripts read stdout, so a warning of Apple container must not get into the table.
+func TestListWarning(t *testing.T) {
+	f := setup(t, "list-warning")
+	s := f.seed(t, sample, "R", "work")
+	status, out, msg := run("list")
+	if status != 0 || !strings.Contains(out, s.title()) || strings.Contains(out, "a warning") || !strings.Contains(msg, "a warning\n") {
+		t.Fatalf("status %d, stdout %q, stderr %q", status, out, msg)
+	}
+}
+
+// Only stdout has the result, so a warning that nobody reads must not stop the command.
+func TestListWarningUnread(t *testing.T) {
+	f := setup(t, "list-warning")
+	s := f.seed(t, sample, "R", "work")
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+	defer w.Close()
+	exe, _ := os.Executable()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	// A separate process, because Go raises SIGPIPE only for the real descriptors of stdout and stderr.
+	cmd := exec.CommandContext(ctx, exe, "list")
+	cmd.Env = append(os.Environ(), "CJ_CHILD=1")
+	cmd.Stderr = w
+	if out, err := cmd.Output(); err != nil || !strings.Contains(string(out), s.title()) {
+		t.Fatalf("%v, stdout %q", err, out)
+	}
+}
+
+// A script must be able to tell an interrupted question from the answer no.
+func TestInterruptedQuestion(t *testing.T) {
+	for _, command := range []string{"clean", "purge --all", "purge"} {
+		t.Run(command, func(t *testing.T) {
+			f := setup(t, "")
+			s := f.seed(t, sample, "R", "work", "vm")
+			args := strings.Fields(command)
+			if command == "purge" {
+				args = append(args, s.title())
+			}
+			if status, out := f.answer(t, "n\n", args...); status != 0 || !strings.Contains(out, "Nothing removed.") {
+				t.Fatal("control:", status, out)
+			}
+			status, out := f.answer(t, "\x03", args...)
+			if status != 1 || !strings.Contains(out, "Nothing removed.") || !strings.Contains(out, "stopped by signal: interrupt") {
+				t.Fatal(status, out)
+			}
+			f.left(t, "work", "vm")
+		})
+	}
+}
+
 // A warning that cannot be shown must not turn a good list into a failed one, because then the VM would stay.
 func TestCleanupWithoutScreen(t *testing.T) {
 	f := setup(t, "list-warning")
 	s := f.seed(t, sample, "R", "work", "vm")
 	broken := &brokenScreen{}
-	s.out = &screen{w: broken}
+	s.messages = &screen{w: broken}
 	if err := s.removeVMs(); err != nil || f.has(s, "vm") || !f.has(s, "work") {
 		t.Fatal("VM not removed", err)
 	}
@@ -1294,6 +1348,20 @@ func TestUpdate(t *testing.T) {
 				t.Fatal(calls)
 			}
 		})
+	}
+}
+
+// The reason is the key of the user, and not what it did to the command.
+func TestInterruptedUpdate(t *testing.T) {
+	f := setup(t, "hang-build")
+	c := f.console(t, "update")
+	c.expect(t, "[Y/n] ")
+	c.press(t, "\n")
+	f.wait(t, "waiting")
+	c.press(t, "\x03")
+	status, out := c.end(t), c.String()
+	if status != 1 || !strings.Contains(out, "the image was not updated: stopped by signal: interrupt") || strings.Contains(out, "context canceled") || strings.Contains(out, "signal: terminated") {
+		t.Fatal(status, out)
 	}
 }
 
@@ -1505,6 +1573,26 @@ func TestDoctor(t *testing.T) {
 			}
 		})
 	}
+	t.Run("space in the path", func(t *testing.T) {
+		f := setup(t, "")
+		s := f.seed(t, sample, "X", "work")
+		home := f.dir + "/it's my home"
+		if err := os.Symlink(f.dir+"/home", home); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("HOME", home)
+		_, out, _ := run("doctor")
+		line := regexp.MustCompile(`(?m)^ +(rm .*)$`).FindStringSubmatch(out)
+		if line == nil {
+			t.Fatal("no command", out)
+		}
+		if text, err := exec.Command("/bin/sh", "-c", "PATH=/bin; "+line[1]).CombinedOutput(); err != nil {
+			t.Fatalf("%s: %s", line[1], text)
+		}
+		if _, err := os.Stat(s.file()); !os.IsNotExist(err) {
+			t.Fatal("the command did not remove the file", line[1])
+		}
+	})
 	t.Run("changes nothing at first use", func(t *testing.T) {
 		f := setup(t, "")
 		if status, out, _ := run("doctor"); status != 0 {

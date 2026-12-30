@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"runtime"
 	"strconv"
 	"strings"
@@ -84,12 +83,16 @@ func (s session) examine(ctx context.Context, home string, r *report) {
 	s.examineBrowsers(ctx, home, r)
 
 	const skipped = "Image and sessions were not checked."
-	if _, err := exec.LookPath("container"); err != nil {
-		r.bad("Apple container", "not installed", "Get it from: https://github.com/apple/container", skipped)
+	switch err := s.available(ctx); {
+	case errors.Is(err, errNotInstalled):
+		r.bad("Apple container", "not installed", getContainer, skipped)
 		return
-	}
-	if s.available(ctx) != nil {
+	case errors.Is(err, errUnregistered):
 		r.bad("Apple container", "not running", "Start it with: "+command("container system start"), skipped)
+		return
+	case err != nil:
+		r.bad("Apple container", "state unknown", "Check it with: "+command("container system status"),
+			"If it does not run, start it with: "+command("container system start"), skipped)
 		return
 	}
 	r.good("Apple container", "running")
@@ -170,6 +173,9 @@ func (s session) examineBrowsers(ctx context.Context, home string, r *report) {
 	}
 }
 
+// quoted makes one word for a shell, because the home directory can contain a space.
+func quoted(path string) string { return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'" }
+
 func (e entry) advice(command func(string) string) []string {
 	if e.owner == "" {
 		return []string{"Inspect it with: " + command("container inspect") + ", " + command("container volume inspect")}
@@ -181,7 +187,7 @@ func (e entry) advice(command func(string) string) []string {
 		}
 	}
 	if _, err := os.Lstat(e.file()); err == nil {
-		lines = append(lines, command("rm "+e.file()))
+		lines = append(lines, command("rm "+quoted(e.file())))
 	}
 	return lines
 }

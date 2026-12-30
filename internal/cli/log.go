@@ -41,6 +41,21 @@ func (w terminal) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// withoutSignal returns stderr under another descriptor. Go raises SIGPIPE on macOS only for a write to 1 or 2, and
+// a warning that nobody reads must not stop a command. The write still returns an error.
+func withoutSignal(stderr io.Writer) io.Writer {
+	file, ok := stderr.(*os.File)
+	if !ok {
+		return stderr
+	}
+	fd, err := syscall.Dup(int(file.Fd()))
+	if err != nil {
+		return stderr // the messages are more important than the signal
+	}
+	syscall.CloseOnExec(fd)
+	return os.NewFile(uintptr(fd), file.Name())
+}
+
 // screen keeps lines whole, because the log of the VM and the messages of the program come at the same time.
 type screen struct {
 	mu         sync.Mutex

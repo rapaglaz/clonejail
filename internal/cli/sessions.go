@@ -456,7 +456,7 @@ func (s session) removeAll(stop stops, selected []entry, code bool, question str
 	}
 	if answer, _ := s.ask(stop.first, question); answer != "y" {
 		fmt.Fprintln(s.out, "Nothing removed.")
-		return nil
+		return context.Cause(stop.first) // nil after an answer
 	}
 	var failed error
 	for _, e := range selected {
