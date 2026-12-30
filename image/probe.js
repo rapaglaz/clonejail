@@ -157,7 +157,7 @@ const unresolvable = (name) =>
     ['no user namespaces', readable('/proc/sys/user/max_user_namespaces', (text) => text.trim() === '0')],
     [
       'no setuid programs and devices in writable places',
-      readable('/proc/self/mountinfo', (text) => ['/work', '/tmp', '/home/node'].every((place) => mountedWith(text, place, ['nosuid', 'nodev']))),
+      readable('/proc/self/mountinfo', (text) => ['/work', '/tmp', '/home/node', '/dev/shm'].every((place) => mountedWith(text, place, ['nosuid', 'nodev']))),
     ],
     ['no host directories', readable('/proc/self/mountinfo', (text) => (/ \/ /.test(text) ? !/ \/(Users|Volumes|private|host_mnt)[/ ]/.test(text) : unknown))],
     ['no Docker socket', absent('/var/run/docker.sock')],

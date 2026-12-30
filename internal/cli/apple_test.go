@@ -480,7 +480,7 @@ grep -qxF '??   no writable root disk' /tmp/unclear
 grep -qxF 'ok   no access to the log on the Mac' /tmp/unclear`
 	s.must(t, "exec", "--user", "node", vm, "sh", "-ec", unclear)
 	// Each option of each place counts alone. Only the text that the probe reads changes, the VM stays protected.
-	const weaker = `for place in /work /tmp /home/node; do
+	const weaker = `for place in /work /tmp /home/node /dev/shm; do
     for option in nosuid nodev; do
         status=0
         place="$place" option="$option" node -e 'const fs = require("node:fs"), read = fs.readFileSync, { place, option } = process.env

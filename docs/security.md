@@ -21,7 +21,7 @@ the local image, the tools in it and other processes of your account.
   The main process does not belong to `node`, because its output ends in a file on the Mac that has no limit. The editor
   writes its log to a file in the home directory, and clonejail shows it.
   The editor, all programs that it starts and the command that shows its log run with `no_new_privs`.
-- Both VMs mount `/work`, `/tmp` and the home directory with `nosuid` and `nodev`.
+- Both VMs mount `/work`, `/tmp` and the home directory with `nosuid` and `nodev`. Apple container does the same for `/dev/shm`.
 - The kernel of both VMs allows no user namespaces, so `node` cannot become root in a new one. Programs that need them,
   for example the sandbox of Chromium, do not work there.
   The probe checks this limit and the mount options in the editor VM. In the download VM only `mise run isolation` checks them.
