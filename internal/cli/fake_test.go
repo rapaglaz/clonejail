@@ -51,6 +51,7 @@ func TestMain(m *testing.M) {
 			os.Exit(Run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 		}
 	}
+	forwarding = func() (uint32, error) { return 1, nil }
 	os.Exit(m.Run())
 }
 
