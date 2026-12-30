@@ -16,16 +16,23 @@ function forward(listen, target) {
   // allowHalfOpen: a client can close its sending side after the request, and the answer must still arrive
   net
     .createServer({ allowHalfOpen: true }, (client) => {
-      const upstream = net.connect({ ...endpoint(target), allowHalfOpen: true });
+      const upstream = net.connect(endpoint(target));
       const close = () => {
         client.destroy();
         upstream.destroy();
       };
       client.on('error', close);
-      upstream.on('error', close);
+      // After the end of the answer only the client matters: it still needs the rest, and nobody reads what it sends
+      upstream.on('error', () => upstream.readableEnded || close());
+      upstream.on('close', () => client.resume());
       // Nobody can see whether the client only stopped sending or is gone. Without a limit, a silent application would keep
       // the connection open, also on the Mac. An application that waits for a slow client is not silent
-      const idle = () => (client.writableLength > 0 ? upstream.setTimeout(60_000, idle) : close());
+      const idle = () => {
+        if (client.writableLength > 0) return upstream.setTimeout(60_000, idle);
+        client.destroy();
+        // The application still gets everything that the client sent
+        upstream.destroySoon();
+      };
       client.on('end', () => upstream.setTimeout(60_000, idle));
       client.pipe(upstream).pipe(client);
     })

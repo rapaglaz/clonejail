@@ -556,35 +556,77 @@ func (s session) checkHalfClosed(t *testing.T) {
 		t.Fatalf("answer %q after the client closed its sending side: %v", answer, err)
 	}
 	t.Log("answer arrives after the client closed its sending side")
-	// The limit is 60 seconds, and here it is 30 times shorter. An application that answers in parts is longer than the limit in
-	// total, but never silent for so long. The silent one gets no end of its own, only the bridge can close its connection.
-	// The slow client reads nothing for longer than two limits. Its answer is larger than all buffers on the way.
-	const silent = `const net = require("node:net"), limit = net.Socket.prototype.setTimeout
+	// The limit is 60 seconds, and here it is 30 times shorter. In this order: a silent application, whose connection only the
+	// bridge can close. An answer in parts that takes longer than the limit in total. A client that reads nothing for longer than
+	// two limits, with an answer larger than all buffers on the way. A client that still sends after the application closed the
+	// connection and the bridge has its whole answer. An application that is busy for longer than two limits and then reads the rest.
+	const clients = `const net = require("node:net"), limit = net.Socket.prototype.setTimeout, connect = net.connect, sockets = []
 net.Socket.prototype.setTimeout = function (time, ...rest) { return limit.call(this, time / 30, ...rest) }
-const [listen, target] = [[47001, 47003, 47005], [47002, 47004, 47006]]
-process.argv = [process.argv[0], "bridge.js", ...listen.flatMap((port, i) => ["127.0.0.1:" + port, "127.0.0.1:" + target[i]])]
-const app = (port, answer) => net.createServer({ allowHalfOpen: true }, (c) => c.on("error", () => {}).once("data", () => answer(c))).listen(port, "127.0.0.1")
-const ask = (port, wait) => new Promise((resolve) => {
+net.connect = (options) => { const c = connect(options); sockets.push([options.port, c]); return c }
+const sleep = (time) => new Promise((resolve) => setTimeout(resolve, time))
+const endpoints = []
+// Whether the bridge has a connection to the application behind this port with this property
+const bridge = (port, test) => sockets.some(([target, c]) => target === port + 1 && test(c))
+// The bridge listens on the returned port, the application on the next one
+const app = (port, answer) => {
+  net.createServer({ allowHalfOpen: true }, (c) => answer(c.on("error", () => {}))).listen(port + 1, "127.0.0.1")
+  endpoints.push("127.0.0.1:" + port, "127.0.0.1:" + (port + 1))
+  return port
+}
+const once = (answer) => (c) => c.once("data", () => answer(c))
+let held, reader, received = 0, sent = 0
+const silent = app(47001, once((c) => (held = c)))
+const parts = app(47003, once((c) => [1, 2, 3].forEach((part) => setTimeout(() => (part < 3 ? c.write("part ") : c.end("end")), part * 1200))))
+const large = app(47005, once((c) => c.end("x".repeat(50e6))))
+const closed = app(47007, once((c) => { c.write("x".repeat(1e5)); c.destroySoon() }))
+const busy = app(47009, (c) => (reader = c))
+const ask = async (port, wait) => {
   let text = ""
-  const c = net.connect({ port, host: "127.0.0.1", allowHalfOpen: true }, () => c.end("question"))
-  c.on("data", (data) => (text += data)).on("error", () => {}).on("close", () => resolve(text))
+  const c = connect({ port, host: "127.0.0.1", allowHalfOpen: true })
+  c.on("data", (data) => (text += data)).on("error", () => {}).end("question")
   if (wait) { c.pause(); setTimeout(() => c.resume(), wait) }
-})
-let held
-app(47002, (c) => (held = c))
-app(47004, (c) => [1, 2, 3].forEach((part) => setTimeout(() => (part < 3 ? c.write("part ") : c.end("end")), part * 1200)))
-app(47006, (c) => c.end("x".repeat(50e6)))
+  await new Promise((resolve) => c.on("end", resolve).on("close", resolve))
+  c.destroy()
+  return text
+}
+const talk = async () => {
+  let length = 0
+  const c = connect({ port: closed, host: "127.0.0.1", allowHalfOpen: true })
+  const over = new Promise((resolve) => c.on("end", resolve).on("close", resolve))
+  c.on("data", (data) => (length += data.length)).on("error", () => {}).pause()
+  c.write("question")
+  while (!bridge(closed, (socket) => socket.readableEnded && socket.bytesRead === 1e5)) await sleep(10)
+  const timer = setInterval(() => c.write("more"), 50)
+  await sleep(500)
+  c.resume()
+  await over
+  clearInterval(timer)
+  c.destroy()
+  return length
+}
+const upload = async () => {
+  const c = connect({ port: busy, host: "127.0.0.1", allowHalfOpen: true }).on("error", () => {}).resume()
+  // The client ends exactly when the bridge itself holds data that the application does not take yet
+  const waiting = () => bridge(busy, (socket) => socket.writableLength > 0)
+  for (; !waiting() || !(await sleep(100), waiting()); await sleep(5)) { c.write(Buffer.alloc(16384)); sent += 16384 }
+  c.end()
+  await sleep(5000)
+  reader.on("data", (data) => (received += data.length)).on("end", () => reader.end())
+  await sleep(1000)
+  return received - sent
+}
+process.argv = [process.argv[0], "bridge.js", ...endpoints]
 require(process.env.BRIDGE)
 setTimeout(async () => {
-  setTimeout(() => { console.log("still open"); process.exit(1) }, 15000)
-  const [none, parts, large] = await Promise.all([ask(47001), ask(47003), ask(47005, 5000)])
-  held.on("close", () => { console.log(JSON.stringify([none, parts, large.length])); process.exit() })
+  setTimeout(() => { console.log("still open"); process.exit(1) }, 20000)
+  const [none, some, slow, rest, lost] = await Promise.all([ask(silent), ask(parts), ask(large, 5000), talk(), upload()])
+  held.on("close", () => { console.log(JSON.stringify([none, some, slow.length, rest, lost])); process.exit() })
   setInterval(() => held.write("too late"), 100)
 }, 500)`
-	if out := s.must(t, "exec", "--user", "node", "-e", "BRIDGE="+scripts+"bridge.js", s.name("vm"), "node", "-e", silent); out != `["","part part end",50000000]`+"\n" {
-		t.Fatalf("silent application: %s", out)
+	if out := s.must(t, "exec", "--user", "node", "-e", "BRIDGE="+scripts+"bridge.js", s.name("vm"), "node", "-e", clients); out != `["","part part end",50000000,100000,0]`+"\n" {
+		t.Fatalf("slow, silent and busy sides: %s", out)
 	}
-	t.Log("connection to a silent application ends")
+	t.Log("connection to a silent application ends, slow clients and busy applications get everything")
 }
 
 // Every Mac has a default browser. This proves that the question to macOS works, the other tests replace the answer.
