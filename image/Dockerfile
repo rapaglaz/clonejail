@@ -13,9 +13,7 @@ RUN apt-get update -qq \
     && rm -rf /var/lib/apt/lists/*
 RUN npm install --global --no-fund --no-audit pnpm@latest bun@latest \
     && pnpm --version && bun --version
-RUN arch="$(dpkg --print-architecture)"; \
-    if [ "$arch" = amd64 ]; then arch=x64; fi; \
-    curl -fsSL "https://update.code.visualstudio.com/latest/cli-linux-${arch}/stable" \
+RUN curl -fsSL https://update.code.visualstudio.com/latest/cli-linux-arm64/stable \
         | tar -xz --no-same-owner -C /usr/local/bin \
     && code --version
 

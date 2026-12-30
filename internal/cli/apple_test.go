@@ -97,6 +97,7 @@ mkdir /tmp/tools
 cat >/tmp/tools/git <<'GIT'
 #!/bin/sh
 set -eu
+case " $* " in *' ls-files '*) exit ;; esac
 mkdir repo
 printf '%s\n' '{"name":"fixture","version":"1.0.0","scripts":{"postinstall":"touch marker"}}' >repo/package.json
 if [ "$manager" = pnpm ]; then
@@ -299,13 +300,35 @@ printf '%s\n' '#!/bin/sh' 'mkdir -p "$npm_config_cache/closed"' 'touch "$npm_con
 chmod +x /tmp/tools/*
 export PATH="/tmp/tools:$PATH"
 `
+	// The real Git with a local repository. Its default branch is pr-1, and the pull request 1 has another commit.
+	const origin = `export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=protocol.file.allow GIT_CONFIG_VALUE_0=always
+git init -q -b pr-1 /tmp/origin
+commit() { git -C /tmp/origin -c user.name=x -c user.email=x@example.com commit -q --allow-empty -m "$1"; }
+commit main
+fetch() { /opt/clonejail/fetch.sh --no-install file:///tmp/origin "$@"; }
+`
+	// A fake server shows where the real start script opens the editor.
+	const start = `mkdir /tmp/tools
+printf '%s\n' '#!/bin/sh' 'for last; do :; done' 'echo "$PWD $last"' >/tmp/tools/code
+chmod +x /tmp/tools/code
+start() {
+    mkdir "/tmp/home-$1"
+    HOME="/tmp/home-$1" CLONEJAIL_TOKEN=x PATH="/tmp/tools:$PATH" /opt/clonejail/start.sh repo
+    result="$(tail -n 1 "/tmp/home-$1/.clonejail.log")"
+    test "$result" = "$2 $2" || { echo "$1: $result"; exit 1; }
+}
+`
 	for _, test := range []struct {
 		name, script, want string
 		status, size       int
 	}{
 		{name: "closed directory in the cache", script: tools + "/opt/clonejail/fetch.sh https://example.com/o/x && test -f repo/package.json && test ! -e /work/.cache && echo complete", want: "complete"},
 		{name: "cache not deleted", script: tools + "printf '%s\n' '#!/bin/sh' 'exit 1' >/tmp/tools/rm; chmod +x /tmp/tools/rm\n/opt/clonejail/fetch.sh https://example.com/o/x", want: "CLONEJAIL_SKIPPED the cache"},
-		{name: "submodules", script: tools + "echo 'echo \"[submodule]\" >repo/.gitmodules' >>/tmp/tools/git\n/opt/clonejail/fetch.sh --no-install https://example.com/o/x", want: "CLONEJAIL_SKIPPED submodules"},
+		{name: "submodules", script: origin + "git -C /tmp/origin update-index --add --cacheinfo \"160000,$(git -C /tmp/origin rev-parse HEAD),sub\"\ncommit sub\nfetch | grep submodules", want: "CLONEJAIL_SKIPPED submodules"},
+		{name: "no submodules", script: origin + "echo '[submodule \"old\"]' >/tmp/origin/.gitmodules\ngit -C /tmp/origin add .gitmodules\ncommit left\nfetch >/tmp/out\ntest -s repo/.gitmodules\nif grep submodules /tmp/out; then exit 1; fi\necho complete", want: "complete"},
+		{name: "default branch with the name of the request", script: origin + "git -C /tmp/origin switch -q -c side\ncommit request\ngit -C /tmp/origin update-ref refs/pull/1/head side\ngit -C /tmp/origin switch -q pr-1\ngit -C /tmp/origin tag FETCH_HEAD\n" +
+			"fetch refs/pull/1/head pr-1\ncd repo\ntest \"$(git branch --show-current) $(git log -1 --format=%s) $(git log -1 --format=%s origin/HEAD)\" = 'pr-1 request main' && echo complete", want: "complete"},
+		{name: "directory of the repository", script: start + "mkdir /work/repo\nchmod 000 /work/repo /work\nstart closed /work/repo\nmv /work/repo /work/old\nstart renamed /work\ntouch /work/repo\nstart file /work\nrm /work/repo\nln -s missing /work/repo\nstart link /work\necho complete", want: "complete"},
 		{name: "mount options", script: "for place in /work /tmp /home/node; do grep -E \"^[^ ]+ $place [^ ]+ [^ ]*nosuid,nodev\" /proc/mounts || exit 1; done; echo complete", want: "complete"},
 		{name: "too much output", script: `head -c 30000000 /dev/zero | tr '\0' x; echo; echo 'the last message'; exit 7`, want: "the last message", status: 7, size: 10 << 20},
 		{name: "process left in the background", script: "(setsid sleep 60 &); sleep 60 & echo started; exit 7", want: "started", status: 7},

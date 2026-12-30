@@ -19,12 +19,15 @@ cd repo
 
 # A clone does not contain the code of a pull request from a fork. The server keeps it in a ref of the target repository.
 if [ -n "${2:-}" ]; then
-    safe_git fetch --no-recurse-submodules -- origin "$2:refs/heads/$3"
-    safe_git switch --no-recurse-submodules "$3"
+    # -C: the default branch can have the same name, and Git does not fetch into the current branch
+    safe_git fetch --no-recurse-submodules -- origin "$2"
+    # ^0: without it, Git refuses the name when the repository has a tag FETCH_HEAD
+    safe_git switch --no-recurse-submodules --no-track -C "$3" FETCH_HEAD^0
 fi
 
-# Without a message, the empty directories would look like a mistake in the repository
-if [ -s .gitmodules ]; then
+# Without a message, the empty directories would look like a mistake in the repository. 160000 is the mode of a submodule.
+# The file .gitmodules proves nothing, because it can be left over or missing.
+if safe_git ls-files --stage | grep -q '^160000 '; then
     echo "CLONEJAIL_SKIPPED submodules are not downloaded, their directories are empty"
 fi
 
