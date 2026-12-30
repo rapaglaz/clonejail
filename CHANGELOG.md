@@ -1,3 +1,14 @@
+## [0.6.1](https://github.com/rapaglaz/clonejail/compare/v0.6.0...v0.6.1) (2026-12-30)
+
+### Bug Fixes
+
+* correct messages, exit codes and link checks ([5376988](https://github.com/rapaglaz/clonejail/commit/537698854b7decb6b7c6896c552907373023e369))
+* warn in doctor when macOS does not forward IPv4 ([b512558](https://github.com/rapaglaz/clonejail/commit/b512558bca7a023f5bcaaff80185dbbed11db7b9))
+
+### Documentation
+
+* name submodules in the list of yellow lines ([06128c8](https://github.com/rapaglaz/clonejail/commit/06128c8c542f10e3c4cf7125a0edcf78c0853910))
+
 ## [0.6.0](https://github.com/rapaglaz/clonejail/compare/v0.5.2...v0.6.0) (2026-12-30)
 
 ### Features
