@@ -97,6 +97,7 @@ mkdir /tmp/tools
 cat >/tmp/tools/git <<'GIT'
 #!/bin/sh
 set -eu
+case " $* " in *' ls-files '*) exit ;; esac
 mkdir repo
 printf '%s\n' '{"name":"fixture","version":"1.0.0","scripts":{"postinstall":"touch marker"}}' >repo/package.json
 if [ "$manager" = pnpm ]; then
@@ -323,7 +324,8 @@ start() {
 	}{
 		{name: "closed directory in the cache", script: tools + "/opt/clonejail/fetch.sh https://example.com/o/x && test -f repo/package.json && test ! -e /work/.cache && echo complete", want: "complete"},
 		{name: "cache not deleted", script: tools + "printf '%s\n' '#!/bin/sh' 'exit 1' >/tmp/tools/rm; chmod +x /tmp/tools/rm\n/opt/clonejail/fetch.sh https://example.com/o/x", want: "CLONEJAIL_SKIPPED the cache"},
-		{name: "submodules", script: tools + "echo 'echo \"[submodule]\" >repo/.gitmodules' >>/tmp/tools/git\n/opt/clonejail/fetch.sh --no-install https://example.com/o/x", want: "CLONEJAIL_SKIPPED submodules"},
+		{name: "submodules", script: origin + "git -C /tmp/origin update-index --add --cacheinfo \"160000,$(git -C /tmp/origin rev-parse HEAD),sub\"\ncommit sub\nfetch | grep submodules", want: "CLONEJAIL_SKIPPED submodules"},
+		{name: "no submodules", script: origin + "echo '[submodule \"old\"]' >/tmp/origin/.gitmodules\ngit -C /tmp/origin add .gitmodules\ncommit left\nfetch >/tmp/out\ntest -s repo/.gitmodules\nif grep submodules /tmp/out; then exit 1; fi\necho complete", want: "complete"},
 		{name: "default branch with the name of the request", script: origin + "git -C /tmp/origin switch -q -c side\ncommit request\ngit -C /tmp/origin update-ref refs/pull/1/head side\ngit -C /tmp/origin switch -q pr-1\ngit -C /tmp/origin tag FETCH_HEAD\n" +
 			"fetch refs/pull/1/head pr-1\ncd repo\ntest \"$(git branch --show-current) $(git log -1 --format=%s) $(git log -1 --format=%s origin/HEAD)\" = 'pr-1 request main' && echo complete", want: "complete"},
 		{name: "directory of the repository", script: start + "mkdir /work/repo\nchmod 000 /work/repo /work\nstart closed /work/repo\nmv /work/repo /work/old\nstart renamed /work\ntouch /work/repo\nstart file /work\nrm /work/repo\nln -s missing /work/repo\nstart link /work\necho complete", want: "complete"},

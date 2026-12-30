@@ -25,8 +25,9 @@ if [ -n "${2:-}" ]; then
     safe_git switch --no-recurse-submodules --no-track -C "$3" FETCH_HEAD^0
 fi
 
-# Without a message, the empty directories would look like a mistake in the repository
-if [ -s .gitmodules ]; then
+# Without a message, the empty directories would look like a mistake in the repository. 160000 is the mode of a submodule.
+# The file .gitmodules proves nothing, because it can be left over or missing.
+if safe_git ls-files --stage | grep -q '^160000 '; then
     echo "CLONEJAIL_SKIPPED submodules are not downloaded, their directories are empty"
 fi
 

@@ -99,7 +99,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 | Hostile code fills the disk of the Mac from the download VM | The root disk is read-only, `/work`, `/tmp` and the home directory have a size limit, only the first 10 MB and the last 4 KB of the output reach the Mac, and the kernel is silent. The download continues after the limit of the output, and its status counts | `TestSession`, `TestAppleDownload`, `TestAppleDownloadEnd` |
 | A setuid program or a device file in `/work`, `/tmp` or the home directory, also from an earlier VM of a saved session | Both VMs mount these places with `nosuid` and `nodev`, so a setuid program does not change the user. The editor does not start when the probe misses one of the options, also for `/dev/shm` | `TestSession`, `TestAppleSession`, `TestAppleDownloadEnd` |
 | The cache of a package manager cannot be deleted | A warning, the code is kept | `TestAppleDownloadEnd` |
-| The repository has submodules | A warning that they are not downloaded | `TestAppleDownloadEnd` |
+| The repository has submodules | A warning that they are not downloaded, also without `.gitmodules`. A `.gitmodules` that is left over gives no warning | `TestAppleDownloadEnd` |
 | The default branch has the name of the branch for the request, for example `pr-42` | The branch gets the code of the request. The default branch is still there as `origin/HEAD` | `TestAppleDownloadEnd` |
 | The download leaves a process in the background | Stop it, the download ends at once | `TestAppleDownloadEnd` |
 | The VM ends on its own, also before the editor answers | Close the ports, keep the code. Say that the editor ended, or show the last output of the main process. If `open` hangs, this can take about 30 seconds longer | `TestVMStops` |
@@ -126,8 +126,8 @@ and so must `npm rebuild` if the package is already trusted and the project turn
 `TestAppleDownloadEnd` runs commands in the download VM. One that writes 30 MB must finish, leave about 10 MB and its last message on the Mac
 and keep its status. One that leaves a process in the background must end at once. With fakes for Git, npm and `rm`, the fetch script must
 delete a cache that contains a closed directory, and it must keep the code when the cache cannot be deleted.
-With the real Git and a local repository, it must check out a request whose branch has the name of the default branch.
-The start script runs with a fake server and must open `/work` when `/work/repo` is missing, a file or a broken link.
+With the real Git and a local repository, it must recognise submodules and check out a request whose branch has the name of the
+default branch. The start script runs with a fake server and must open `/work` when `/work/repo` is missing, a file or a broken link.
 
 `TestApplePullRequest` downloads a pull or merge request from GitHub, GitLab and code.forgejo.org. Each comes from a fork.
 In a VM without a network, the branch must be at the known commit and must differ from the default branch. The one of GitLab
