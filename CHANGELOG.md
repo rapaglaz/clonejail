@@ -1,3 +1,9 @@
+## [0.6.2](https://github.com/rapaglaz/clonejail/compare/v0.6.1...v0.6.2) (2026-12-30)
+
+### Bug Fixes
+
+* correct the start and the download scripts of the image ([#66](https://github.com/rapaglaz/clonejail/issues/66)) ([ab5aee0](https://github.com/rapaglaz/clonejail/commit/ab5aee0778b20af580aa44270d080eda4fbdab55))
+
 ## [0.6.1](https://github.com/rapaglaz/clonejail/compare/v0.6.0...v0.6.1) (2026-12-30)
 
 ### Bug Fixes
