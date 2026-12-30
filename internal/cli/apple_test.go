@@ -558,27 +558,30 @@ func (s session) checkHalfClosed(t *testing.T) {
 	t.Log("answer arrives after the client closed its sending side")
 	// The limit is 60 seconds, and here it is 30 times shorter. An application that answers in parts is longer than the limit in
 	// total, but never silent for so long. The silent one gets no end of its own, only the bridge can close its connection.
+	// The slow client reads nothing for longer than two limits. Its answer is larger than all buffers on the way.
 	const silent = `const net = require("node:net"), limit = net.Socket.prototype.setTimeout
 net.Socket.prototype.setTimeout = function (time, ...rest) { return limit.call(this, time / 30, ...rest) }
-const [listen, target] = [[47001, 47003], [47002, 47004]]
+const [listen, target] = [[47001, 47003, 47005], [47002, 47004, 47006]]
 process.argv = [process.argv[0], "bridge.js", ...listen.flatMap((port, i) => ["127.0.0.1:" + port, "127.0.0.1:" + target[i]])]
 const app = (port, answer) => net.createServer({ allowHalfOpen: true }, (c) => c.on("error", () => {}).once("data", () => answer(c))).listen(port, "127.0.0.1")
-const ask = (port) => new Promise((resolve) => {
+const ask = (port, wait) => new Promise((resolve) => {
   let text = ""
   const c = net.connect({ port, host: "127.0.0.1", allowHalfOpen: true }, () => c.end("question"))
   c.on("data", (data) => (text += data)).on("error", () => {}).on("close", () => resolve(text))
+  if (wait) { c.pause(); setTimeout(() => c.resume(), wait) }
 })
 let held
 app(47002, (c) => (held = c))
 app(47004, (c) => [1, 2, 3].forEach((part) => setTimeout(() => (part < 3 ? c.write("part ") : c.end("end")), part * 1200)))
+app(47006, (c) => c.end("x".repeat(50e6)))
 require(process.env.BRIDGE)
 setTimeout(async () => {
   setTimeout(() => { console.log("still open"); process.exit(1) }, 15000)
-  const [none, parts] = await Promise.all([ask(47001), ask(47003)])
-  held.on("close", () => { console.log(JSON.stringify([none, parts])); process.exit() })
+  const [none, parts, large] = await Promise.all([ask(47001), ask(47003), ask(47005, 5000)])
+  held.on("close", () => { console.log(JSON.stringify([none, parts, large.length])); process.exit() })
   setInterval(() => held.write("too late"), 100)
 }, 500)`
-	if out := s.must(t, "exec", "--user", "node", "-e", "BRIDGE="+scripts+"bridge.js", s.name("vm"), "node", "-e", silent); out != `["","part part end"]`+"\n" {
+	if out := s.must(t, "exec", "--user", "node", "-e", "BRIDGE="+scripts+"bridge.js", s.name("vm"), "node", "-e", silent); out != `["","part part end",50000000]`+"\n" {
 		t.Fatalf("silent application: %s", out)
 	}
 	t.Log("connection to a silent application ends")

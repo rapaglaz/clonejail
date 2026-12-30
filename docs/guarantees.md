@@ -84,8 +84,8 @@ of the installed Apple container and the local image. CI runs only the first gro
 | A command in the VM deletes everything in `/tmp` | The editor still accepts new connections | `TestAppleSession` |
 | The editor cannot start, for example because its files cannot be copied | The reason is in the log of the editor | `TestAppleSession` |
 | The editor does not answer within a minute | An error that names the editor and its log. Remove the VM and keep the code | `TestSilentEditor` |
-| A client closes its sending side before the answer of the editor or the application | The answer still arrives | `TestAppleSession` |
-| A client is gone, or closed its sending side, and the application stays silent | The connection ends after 60 seconds without data from the application, so that it does not stay open on the Mac until the end of the session | `TestAppleSession` |
+| A client closes its sending side before the answer of the editor or the application | The answer still arrives, also when the client reads it slowly | `TestAppleSession` |
+| A client is gone, or closed its sending side, and the application stays silent | The connection ends after 60 seconds without data from the application, so that it does not stay open on the Mac until the end of the session. A client that is still there but does not read its answer keeps the connection | `TestAppleSession` |
 | Accepting a connection on one of the two ports fails for a moment | The port works again | `TestForwardAfterError` |
 | The command that shows the log of the editor fails | A warning, the session continues | `TestLogOfSession`, `TestAppleSession` |
 | Code in the editor VM runs a program that gives it more privileges, for example a setuid program | The editor and the command that shows its log start with `no_new_privs`, and all their programs inherit it. So no process of `node` is left that code could use to avoid it | `TestSession`, `TestAppleSession` |
