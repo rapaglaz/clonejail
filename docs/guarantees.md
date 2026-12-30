@@ -93,6 +93,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 | Hostile code fills the disk of the Mac from the download VM | The root disk is read-only, `/work`, `/tmp` and the home directory have a size limit, only the first 10 MB and the last 4 KB of the output reach the Mac, and the kernel is silent. The download continues after the limit of the output, and its status counts | `TestSession`, `TestAppleDownload`, `TestAppleDownloadEnd` |
 | A setuid program or a device file in `/work`, `/tmp` or the home directory, also from an earlier VM of a saved session | Both VMs mount these places with `nosuid` and `nodev`, so a setuid program does not change the user | `TestSession`, `TestAppleSession`, `TestAppleDownloadEnd` |
 | The cache of a package manager cannot be deleted | A warning, the code is kept | `TestAppleDownloadEnd` |
+| The repository has submodules | A warning that they are not downloaded | `TestAppleDownloadEnd` |
 | The download leaves a process in the background | Stop it, the download ends at once | `TestAppleDownloadEnd` |
 | The VM ends on its own, also before the editor answers | Close the ports, keep the code. Say that the editor ended, or show the last output of the main process. If `open` hangs, this can take about 30 seconds longer | `TestVMStops` |
 

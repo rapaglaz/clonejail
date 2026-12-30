@@ -23,6 +23,11 @@ if [ -n "${2:-}" ]; then
     safe_git switch --no-recurse-submodules "$3"
 fi
 
+# Without a message, the empty directories would look like a mistake in the repository
+if [ -s .gitmodules ]; then
+    echo "CLONEJAIL_SKIPPED submodules are not downloaded, their directories are empty"
+fi
+
 if [ "$install" = no ]; then
     echo "CLONEJAIL_SKIPPED --no-install, only the code was downloaded"
     exit 0

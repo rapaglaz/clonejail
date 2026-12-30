@@ -154,6 +154,7 @@ echo 'bun created a flat node_modules'
 export manager=npm
 /opt/clonejail/fetch.sh --no-install https://example.com/o/fixture >/tmp/fetch.log 2>&1
 grep -q '^CLONEJAIL_SKIPPED --no-install' /tmp/fetch.log
+if grep submodules /tmp/fetch.log; then exit 1; fi
 test -f repo/package.json
 test ! -e repo/package-lock.json
 rm -rf repo
@@ -299,6 +300,7 @@ export PATH="/tmp/tools:$PATH"
 	}{
 		{name: "closed directory in the cache", script: tools + "/opt/clonejail/fetch.sh https://example.com/o/x && test -f repo/package.json && test ! -e /work/.cache && echo complete", want: "complete"},
 		{name: "cache not deleted", script: tools + "printf '%s\n' '#!/bin/sh' 'exit 1' >/tmp/tools/rm; chmod +x /tmp/tools/rm\n/opt/clonejail/fetch.sh https://example.com/o/x", want: "CLONEJAIL_SKIPPED the cache"},
+		{name: "submodules", script: tools + "echo 'echo \"[submodule]\" >repo/.gitmodules' >>/tmp/tools/git\n/opt/clonejail/fetch.sh --no-install https://example.com/o/x", want: "CLONEJAIL_SKIPPED submodules"},
 		{name: "mount options", script: "for place in /work /tmp /home/node; do grep -E \"^[^ ]+ $place [^ ]+ [^ ]*nosuid,nodev\" /proc/mounts || exit 1; done; echo complete", want: "complete"},
 		{name: "too much output", script: `head -c 30000000 /dev/zero | tr '\0' x; echo; echo 'the last message'; exit 7`, want: "the last message", status: 7, size: 10 << 20},
 		{name: "process left in the background", script: "(setsid sleep 60 &); sleep 60 & echo started; exit 7", want: "started", status: 7},
