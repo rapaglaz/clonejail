@@ -70,7 +70,7 @@ The clone contains all branches and tags, so `git switch develop` or `git switch
 
 ## Submodules
 
-Submodules are not downloaded, and there is no message about it. Their directories are empty. The editor VM has no network, so
+Submodules are not downloaded, and a message says so. Their directories are empty. The editor VM has no network, so
 `git submodule update` does not work there either. Open the repository of a submodule in a session of its own.
 
 ## Port of the application

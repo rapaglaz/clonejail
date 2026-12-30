@@ -24,7 +24,7 @@ const (
 var (
 	controls = regexp.MustCompile(`[^\t\n\p{L}\p{M}\p{N}\p{P}\p{S} ]`)
 	failures = regexp.MustCompile(`(?i)\b(error|fatal|panic|fail|failed|failure)\b`)
-	// fetch.sh writes CLONEJAIL_SKIPPED when the dependencies are missing.
+	// fetch.sh writes CLONEJAIL_SKIPPED when the dependencies or submodules are missing.
 	warnings = regexp.MustCompile(`(?i)\b(warn|warning|CLONEJAIL_SKIPPED)\b`)
 )
 
