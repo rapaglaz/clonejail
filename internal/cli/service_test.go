@@ -82,6 +82,33 @@ func TestServiceNotStarted(t *testing.T) {
 	})
 }
 
+// Without the program its own command cannot help.
+func TestNotInstalled(t *testing.T) {
+	f := setup(t, "")
+	f.forget("container")
+	for _, command := range []string{"list", "clean", "update", sample} {
+		status, out, msg := run(command)
+		if status != 1 || !strings.Contains(msg, "Apple container is not installed\nGet it from: https://github.com/apple/container\n") || strings.Contains(out+msg, "system start") {
+			t.Errorf("%s: status %d, %s%s", command, status, out, msg)
+		}
+	}
+}
+
+// Only the answer "unregistered" proves that the service does not run.
+func TestDoctorUnclearService(t *testing.T) {
+	for _, fault := range []string{"not-running", "no-json", "other-code"} {
+		setup(t, fault)
+		status, out, _ := run("doctor")
+		if status != 1 || strings.Contains(out, "✗ Apple container  not running") || !strings.Contains(out, "✗ Apple container  state unknown\n") || !strings.Contains(out, "container system status") {
+			t.Errorf("%s: status %d, %s", fault, status, out)
+		}
+	}
+	setup(t, "off")
+	if status, out, _ := run("doctor"); status != 1 || !strings.Contains(out, "✗ Apple container  not running\n") {
+		t.Errorf("control: status %d, %s", status, out)
+	}
+}
+
 func TestServiceStartFails(t *testing.T) {
 	for _, test := range []struct{ fault, want string }{
 		{"start-fails", "not started completely: exit status 1"},

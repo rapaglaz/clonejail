@@ -557,13 +557,33 @@ func TestMergeRequest(t *testing.T) {
 		"https://codeberg.org/o/x/pulls/42/files/a..b":                   "whole pull request",
 		"https://codeberg.org/o/x/pulls/42#issuecomment-1":               "whole pull request",
 		"https://codeberg.org/o/x/pulls/42?w=1":                          "whole pull request",
+		"https://codeberg.org/o/x/pulls/42?w=.git":                       "whole pull request",
 		"https://user:pass@codeberg.org/o/x/pulls/42":                    "Unknown command",
 		"https://user:pass@gitlab.com/o/x/-/merge_requests/42":           "Unknown command",
+		// The end .git makes no repository of a page.
+		"https://gitlab.com/o/x/-/merge_requests/42.git":         "whole merge request",
+		"https://git.example.com/a/b/x/-/merge_requests/42.git/": "whole merge request",
+		"https://github.com/o/x/pull/42.git":                     "whole pull request",
 		// GitHub has its own form, and this is not it.
 		"https://github.com/o/x/pulls/42":            "link of the repository",
 		"https://github.com/o/x/-/merge_requests/42": "link of the repository",
 	} {
 		if status, _, msg := run(link); status != 2 || !strings.Contains(msg, want) {
+			t.Errorf("%s: status %d, %s", link, status, msg)
+		}
+	}
+	// The address can also belong to a repository in a group, but not after /-/, which GitLab reserves.
+	const hint = "If it is a repository, add .git to its link:\n  clonejail "
+	for link, want := range map[string]string{
+		"https://git.example.com/a/b/pulls/2048/tool":           hint + "https://git.example.com/a/b/pulls/2048/tool.git\n",
+		"https://git.example.com/a/b/pulls/2048/tool/":          hint + "https://git.example.com/a/b/pulls/2048/tool.git\n",
+		"https://gitlab.com/a/b/merge_requests/2048":            hint + "https://gitlab.com/a/b/merge_requests/2048.git\n",
+		"https://git.example.com/a/b/pulls/2048/tool?w=1":       "",
+		"https://git.example.com/a/b/-/merge_requests/2048/x":   "",
+		"https://github.com/o/x/pull/42/commits/7044a8a":        "",
+		"https://user:pass@git.example.com/a/b/pulls/2048/tool": "",
+	} {
+		if status, _, msg := run(link); status != 2 || !strings.Contains(msg, want) || want == "" && strings.Contains(msg, "add .git") {
 			t.Errorf("%s: status %d, %s", link, status, msg)
 		}
 	}
@@ -575,6 +595,7 @@ func TestMergeRequest(t *testing.T) {
 		"https://gitlab.com/a/b/pulls", "https://gitlab.com/a/b/pulls/x", "https://gitlab.com/a/b/pulls/2048-game",
 		"https://gitlab.com/a/b/pulls/2048", "https://www.gitlab.com/a/b/pulls/2048", "https://GitLab.com/a/b/pulls/2048",
 		"https://git.example.com/a/b/pulls/2048.git", "https://gitlab.com/a/b/merge_requests/2048.git", "https://gitlab.com/a/merge_requests", "https://bitbucket.org/o/pull-requests",
+		"https://git.example.com/a/b/pulls/2048/tool.git", "https://git.example.com/a/b/pulls/2048/tool.git/", "https://gitlab.com/a/b/merge_requests/2048/tool.git",
 	} {
 		f := setup(t, "download")
 		if status, _, msg := run(link); status != 1 || !strings.Contains(f.get("calls"), "fetch.sh "+link+"\n") {

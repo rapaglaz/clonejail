@@ -24,7 +24,7 @@ import (
 // Tests use the owner's existing image. A missing image must never trigger a build.
 func appleSession(t *testing.T) session {
 	t.Helper()
-	s := session{owner: strings.ToLower(rand.Text()), url: "https://github.com/octocat/Hello-World", port: freePort(t), state: t.TempDir(), out: newScreen(os.Stderr)}
+	s := session{owner: strings.ToLower(rand.Text()), url: "https://github.com/octocat/Hello-World", port: freePort(t), state: t.TempDir(), out: newScreen(os.Stderr), messages: newScreen(os.Stderr)}
 	if found, err := s.hasImage(t.Context()); err != nil || !found {
 		t.Fatalf("build %s yourself with ./dist/clonejail update first: %v", imageTag(), err)
 	}
@@ -547,7 +547,7 @@ func TestAppleDefaultBrowser(t *testing.T) {
 func TestAppleSession(t *testing.T) {
 	if step := os.Getenv("CJ_APPLE_STEP"); step != "" {
 		s := session{owner: os.Getenv("CJ_APPLE_OWNER"), url: "https://github.com/octocat/Hello-World", port: os.Getenv("CJ_APPLE_PORT"),
-			state: os.Getenv("CJ_APPLE_STATE"), token: rand.Text(), browser: browsers[0], in: os.Stdin, out: newScreen(os.Stdout)}
+			state: os.Getenv("CJ_APPLE_STATE"), token: rand.Text(), browser: browsers[0], in: os.Stdin, out: newScreen(os.Stdout), messages: newScreen(os.Stderr)}
 		stop, _ := watchSignals()
 		err := map[string]func() error{
 			"start": func() error { return s.start(stop) },

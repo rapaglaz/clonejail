@@ -52,7 +52,8 @@ type stops struct{ first, second context.Context }
 
 func watchSignals() (stops, func()) {
 	signals := make(chan os.Signal, 4)
-	// SIGPIPE means a closed stdout or stderr. On macOS, Go drops the one of a socket, so a closed browser tab is no signal.
+	// SIGPIPE means a closed stdout, because withoutSignal keeps stderr out of it. On macOS, Go drops the one of
+	// a socket, so a closed browser tab is no signal.
 	// SIGQUIT is Ctrl+\ in a terminal. By default Go would end the program at once and leave the VM.
 	signal.Notify(signals, os.Interrupt, syscall.SIGHUP, syscall.SIGTERM, syscall.SIGQUIT, syscall.SIGPIPE)
 	first, stopFirst := context.WithCancelCause(context.Background())
@@ -115,7 +116,12 @@ func (s session) ask(ctx context.Context, question string) (string, bool) {
 	return "", false
 }
 
-var errUnregistered = errors.New("the service of Apple container is not registered")
+var (
+	errUnregistered = errors.New("the service of Apple container is not registered")
+	errNotInstalled = errors.New("Apple container is not installed")
+)
+
+const getContainer = "Get it from: https://github.com/apple/container"
 
 // available only checks. It returns errUnregistered only when Apple container itself says so, never for an unclear answer.
 func (s session) available(ctx context.Context) error {
@@ -126,6 +132,9 @@ func (s session) available(ctx context.Context) error {
 	}
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
+	}
+	if errors.Is(err, exec.ErrNotFound) {
+		return fmt.Errorf("%w\n%s", errNotInstalled, getContainer)
 	}
 	var exit *exec.ExitError
 	var answer struct{ Status string }
@@ -206,6 +215,10 @@ func (s session) build(ctx context.Context, options ...string) error {
 	}
 	args := slices.Concat([]string{"build", "--progress", "plain"}, options, []string{"-t", imageTag(), dir})
 	err = s.container(ctx, 15*time.Minute, terminal{s.out}, args...)
+	stopped := errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+	if err != nil && ctx.Err() != nil {
+		err = context.Cause(ctx)
+	}
 	// The build starts a stopped builder again. It belongs to the user, and its cache too.
 	var cleanup []string
 	if builder, existed := found["buildkit"]; !existed {
@@ -221,7 +234,7 @@ func (s session) build(ctx context.Context, options ...string) error {
 		// cache cannot be restored, so the user decides.
 		now, unknown := s.resources(context.Background(), false)
 		if left = unknown; unknown == nil && now["buildkit"].Status.State != "running" {
-			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			if stopped {
 				cleanup, lost = []string{"stop", "delete"}, true
 			} else {
 				unclear = true

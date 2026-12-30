@@ -18,10 +18,14 @@ of the installed Apple container and the local image. CI runs only the first gro
 | A session of a pull or merge request of GitHub, GitLab or Forgejo | The label keeps the link without the tab. The download gets the repository, the ref and the name of the branch | `TestPullRequest`, `TestMergeRequest`, `TestTitle` |
 | The service is stopped | Start it once, check it again and continue. A running service is not started again | `TestServiceStart` |
 | The service is stopped, and `doctor` or `list` without a terminal is used, for example by the completions | Give the start command and leave the service alone | `TestServiceNotStarted` |
-| The service does not answer, or its state is not clear | An error with the start command, no start | `TestServiceNotStarted`, `TestArguments` |
+| The service does not answer, or its state is not clear | An error with the start command, no start. `doctor` says that the state is unknown, and not that the service is stopped | `TestServiceNotStarted`, `TestArguments`, `TestDoctorUnclearService` |
+| Apple container is not installed | An error with the address of the project, and no advice to start the service | `TestNotInstalled`, `TestDoctor` |
+| Apple container prints a warning | It goes to stderr, so stdout of `list` has only the table. A closed stderr does not stop the command | `TestListWarning`, `TestListWarningUnread` |
 | The start of the service fails, is interrupted or has no effect | An error with the start command. No volume and no download | `TestServiceStartFails` |
 | License refused, Ctrl+C, end of input or no terminal | No image build, volume creation or download | `TestLicenseRefused`, `TestUpdate` |
 | A question that is not visible, because the output goes to a file, to `/dev/null` or fails | No answer counts, nothing is deleted or built | `TestInvisibleQuestion`, `TestAnswer`, `TestLicenseNotShown` |
+| Ctrl+C at the question of `clean` or `purge` | Nothing is removed. An error names the signal, with status 1. The answer no has status 0 | `TestInterruptedQuestion` |
+| Ctrl+C during the build of the image | The error names the signal | `TestInterruptedUpdate` |
 | An answer without the end of the line or with more than 100 characters | It does not count, also when it starts with `y` | `TestAnswer` |
 | Messages cannot be shown during cleanup, for example after the window is closed | The VM is removed anyway | `TestCleanupWithoutScreen` |
 | The check of the image fails or is interrupted | An error, never "missing". No license question and no build | `TestImageUnknown` |

@@ -51,7 +51,7 @@ var (
 // alone. bridge.js ends the VM when the editor ends.
 func (s session) watch(ctx context.Context) error {
 	quiet := s
-	quiet.out = newScreen(io.Discard)
+	quiet.messages = newScreen(io.Discard)
 	warned := false
 	for {
 		select {
@@ -75,7 +75,7 @@ func (s session) watch(ctx context.Context) error {
 func (s session) whyStopped(ctx context.Context) error {
 	stopped := errors.New("the VM stopped on its own")
 	quiet := s
-	quiet.out = newScreen(io.Discard)
+	quiet.messages = newScreen(io.Discard)
 	var text, shown strings.Builder
 	if quiet.container(ctx, short, &text, "logs", s.name("vm")) != nil {
 		return stopped
