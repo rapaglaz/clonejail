@@ -125,7 +125,7 @@ and so must `npm rebuild` if the package is already trusted and the project turn
 and keep its status. One that leaves a process in the background must end at once. With fakes for Git, npm and `rm`, the fetch script must
 delete a cache that contains a closed directory, and it must keep the code when the cache cannot be deleted.
 
-`TestApplePullRequest` downloads a pull or merge request from GitHub, GitLab and Codeberg, which runs Forgejo. Each comes from a fork.
+`TestApplePullRequest` downloads a pull or merge request from GitHub, GitLab and code.forgejo.org. Each comes from a fork.
 In a VM without a network, the branch must be at the known commit and must differ from the default branch. The one of GitLab
 is open, and the test asks the server for its commit, because its author can still push. If it is closed, the test needs
 another one, because GitLab deletes the ref after 14 days.
