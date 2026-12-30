@@ -86,6 +86,8 @@ grep -qx 'FAIL no network interface' /tmp/online
 grep -qx 'FAIL no route to the internet' /tmp/online
 grep -qx 'ok   no writable root disk' /tmp/online
 grep -qx 'ok   no access to the log on the Mac' /tmp/online
+grep -qx 'ok   no user namespaces' /tmp/online
+grep -qx 'ok   no setuid programs and devices in writable places' /tmp/online
 echo 'root disk and log on the Mac closed'
 # Another error than the limit would prove nothing
 if LC_ALL=C unshare --user --map-root-user true 2>/tmp/unshare; then echo 'node can become root in a user namespace'; exit 1; fi
@@ -207,18 +209,18 @@ func TestAppleDownload(t *testing.T) {
 
 	disk := s.name("work")
 	s.must(t, append(append([]string{"volume", "create", "-s", "1G"}, s.labels("work")...), disk)...)
-	run := func(role string, options ...string) string {
+	run := func(role, volume string, options ...string) string {
 		t.Helper()
 		if err := s.require(t.Context(), "work"); err != nil {
 			t.Fatal(err)
 		}
-		args := []string{"run", "--progress", "none", "--name", s.name(role), "--cap-drop", "ALL", "-v", disk + ":/work"}
+		args := []string{"run", "--progress", "none", "--name", s.name(role), "--cap-drop", "ALL", "-v", volume}
 		return s.must(t, append(append(args, s.labels(role)...), options...)...)
 	}
 	// The same VM must first reach the same server without guard.sh.
 	const before = `test "$(curl -fsS --retry 8 --retry-connrefused --retry-delay 1 --max-time 2 "$1")" = control
 exec /opt/clonejail/guard.sh sh -ec "$2" sh "$1"`
-	out := run("fetch", append(slices.Clone(downloadOptions), imageTag(), "sh", "-ec", before, "sh", "http://192.168.64.1:"+port+"/", download)...)
+	out := run("fetch", disk+":/work:nosuid,nodev", append(slices.Clone(downloadOptions), imageTag(), "sh", "-ec", before, "sh", "http://192.168.64.1:"+port+"/", download)...)
 	for _, want := range []string{
 		"registry accessible, Mac blocked", "documentation ranges blocked", "root disk and log on the Mac closed", "no user namespaces",
 		"npm skipped postinstall", "pnpm skipped postinstall", "pnpm skipped the hook file",
@@ -235,13 +237,16 @@ exec /opt/clonejail/guard.sh sh -ec "$2" sh "$1"`
 		t.Fatal(err)
 	}
 	// Positive control for the marker files, only in the VM without a network.
-	const control = `# This VM has neither the read-only root disk nor another user for the main process, so the probe must refuse it.
+	const control = `# This VM has neither the read-only root disk nor another user for the main process, no limit of user namespaces and
+# no mount options, so the probe must refuse it.
 status=0
 CLONEJAIL_TOKEN=x node /opt/clonejail/probe.js >/tmp/probe || status=$?
 test "$status" = 1
 grep -qx 'FAIL no writable root disk' /tmp/probe
 grep -qx 'FAIL no access to the log on the Mac' /tmp/probe
 grep -qx 'FAIL no credentials in the environment' /tmp/probe
+grep -qx 'FAIL no user namespaces' /tmp/probe
+grep -qx 'FAIL no setuid programs and devices in writable places' /tmp/probe
 for manager in npm pnpm bun; do
     cd "/work/$manager"
     test ! -e marker
@@ -280,7 +285,7 @@ echo 'ignore-scripts=true' >.npmrc
 npm rebuild native --ignore-scripts=false
 test "$(node -p "require('./$module')")" = 42
 echo verified`
-	if out := run("vm", "--network", "none", imageTag(), "sh", "-ec", control); !strings.Contains(out, "verified") {
+	if out := run("vm", disk+":/work", "--network", "none", imageTag(), "sh", "-ec", control); !strings.Contains(out, "verified") {
 		t.Fatal(out)
 	}
 }
@@ -476,6 +481,22 @@ grep -qxF '??   no Docker socket' /tmp/unclear
 grep -qxF '??   no writable root disk' /tmp/unclear
 grep -qxF 'ok   no access to the log on the Mac' /tmp/unclear`
 	s.must(t, "exec", "--user", "node", vm, "sh", "-ec", unclear)
+	// Each option of each place counts alone. Only the text that the probe reads changes, the VM stays protected.
+	const weaker = `for place in /work /tmp /home/node /dev/shm; do
+    for option in nosuid nodev; do
+        status=0
+        place="$place" option="$option" node -e 'const fs = require("node:fs"), read = fs.readFileSync, { place, option } = process.env
+fs.readFileSync = (file, ...rest) => {
+  const text = read(file, ...rest)
+  if (file !== "/proc/self/mountinfo") return text
+  return text.split("\n").map((line) => (line.split(" ")[4] === place ? line.replace("," + option, "") : line)).join("\n")
+}
+require("/opt/clonejail/probe.js")' >/tmp/weaker || status=$?
+        test "$status" = 1
+        test "$(grep -v '^ok   ' /tmp/weaker)" = 'FAIL no setuid programs and devices in writable places'
+    done
+done`
+	s.must(t, "exec", "--user", "node", vm, "sh", "-ec", weaker)
 	if !t.Failed() {
 		t.Log("root disk and log on the Mac closed for the code in the VM")
 	}
