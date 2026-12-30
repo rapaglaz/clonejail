@@ -23,6 +23,9 @@ function forward(listen, target) {
       };
       client.on('error', close);
       upstream.on('error', close);
+      // Nobody can see whether the client only stopped sending or is gone. Without a limit, a silent application would keep
+      // the connection open, also on the Mac
+      client.on('end', () => upstream.setTimeout(60_000, close));
       client.pipe(upstream).pipe(client);
     })
     .listen(endpoint(listen));
