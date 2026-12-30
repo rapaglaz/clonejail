@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -511,6 +512,31 @@ echo "status $status"`
 	t.Log("no user namespaces for the code in the VM")
 }
 
+// A client can close its sending side after the request, for example nc. The answer comes later and must still arrive.
+func (s session) checkHalfClosed(t *testing.T) {
+	t.Helper()
+	const server = `const server = require("node:net").createServer({allowHalfOpen: true}, (c) => {
+  server.close()
+  c.resume().on("end", () => setTimeout(() => c.end("late answer"), 200))
+}).listen(process.argv[1], "127.0.0.1")`
+	s.must(t, "exec", "-d", "--user", "node", s.name("vm"), "node", "-e", server, s.port)
+	// Without the server the answer is empty too, so first wait until it listens.
+	const listening = `for _ in $(seq 1 50); do grep -q "^ *[0-9]*: 0100007F:$(printf %04X "$1") .* 0A " /proc/net/tcp && exit 0; sleep 0.1; done; exit 1`
+	s.must(t, "exec", "--user", "node", s.name("vm"), "sh", "-c", listening, "sh", s.port)
+	c, err := net.Dial("tcp", "127.0.0.1:"+s.port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(10 * time.Second))
+	io.WriteString(c, "question")
+	c.(*net.TCPConn).CloseWrite()
+	if answer, err := io.ReadAll(c); err != nil || string(answer) != "late answer" {
+		t.Fatalf("answer %q after the client closed its sending side: %v", answer, err)
+	}
+	t.Log("answer arrives after the client closed its sending side")
+}
+
 // Every Mac has a default browser. This proves that the question to macOS works, the other tests replace the answer.
 func TestAppleDefaultBrowser(t *testing.T) {
 	b, app, ok := systemBrowser(t.Context())
@@ -621,6 +647,7 @@ grep -q '^cp: .*\.bashrc' /tmp/home/.clonejail.log`
 	}
 	c.expect(t, "The log of the editor ended")
 	s.checkEditor(t, c.String())
+	s.checkHalfClosed(t)
 	s.must(t, "exec", "-d", "--user", "node", vm, "node", "-e", `require("node:http").createServer((_,r)=>r.end("ready")).listen(`+s.port+`,"127.0.0.1")`)
 	client := http.Client{Timeout: 2 * time.Second}
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(150 * time.Millisecond) {

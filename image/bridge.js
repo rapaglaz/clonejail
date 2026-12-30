@@ -13,9 +13,10 @@ function endpoint(value) {
 function forward(listen, target) {
   // A socket file that an earlier process left behind would fail with EADDRINUSE
   if (listen.startsWith('/')) fs.rmSync(listen, { force: true });
+  // allowHalfOpen: a client can close its sending side after the request, and the answer must still arrive
   net
-    .createServer((client) => {
-      const upstream = net.connect(endpoint(target));
+    .createServer({ allowHalfOpen: true }, (client) => {
+      const upstream = net.connect({ ...endpoint(target), allowHalfOpen: true });
       const close = () => {
         client.destroy();
         upstream.destroy();
