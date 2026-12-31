@@ -341,6 +341,13 @@ func (s session) start(stop stops) error {
 		return err
 	}
 	defer f.Close()
+	// Again, because clean --all sees the session only since the lock. Without the image, Apple container could download another one.
+	if found, err = s.hasImage(stop.first); err == nil && !found {
+		err = errors.New("the image was deleted in the meantime, nothing downloaded\nRun the same command again to build it")
+	}
+	if err != nil {
+		return errors.Join(err, os.Remove(s.file())) // no volume exists yet
+	}
 	fmt.Fprintln(s.out, s.out.paint(bold, fmt.Sprintf("Session %s, VM %s", s.title(), s.name("vm"))))
 	if err := s.download(stop.first); err != nil {
 		if stop.first.Err() != nil {

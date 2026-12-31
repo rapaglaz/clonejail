@@ -359,11 +359,6 @@ func (s session) reopen(stop stops, name, port string) error {
 	if chosen.status != saved && chosen.status != interrupted {
 		return chosen.refuse()
 	}
-	if found, err := s.hasImage(stop.first); err != nil {
-		return err
-	} else if !found {
-		return errors.New("the image is missing and open downloads nothing\nBuild it with: clonejail update")
-	}
 	f, e, err := chosen.hold(stop.first)
 	if err != nil {
 		return fmt.Errorf("%s: %w", chosen.name, err)
@@ -371,6 +366,12 @@ func (s session) reopen(stop stops, name, port string) error {
 	defer f.Close()
 	if e.status != saved && e.status != interrupted {
 		return e.refuse()
+	}
+	// Only under the lock, because before it clean --all does not see the session and can delete the image.
+	if found, err := s.hasImage(stop.first); err != nil {
+		return err
+	} else if !found {
+		return errors.New("the image is missing and open downloads nothing\nBuild it with: clonejail update")
 	}
 	// The R that was read can exist only in memory after an earlier failed Sync. A new write makes it durable.
 	if err := mark(f, ready); err != nil {
@@ -386,7 +387,8 @@ func (s session) reopen(stop stops, name, port string) error {
 }
 
 // clean never deletes saved code. When the images are unclear, it still removes the leftovers of sessions.
-func (s session) clean(stop stops) error {
+// With all, it also removes the images that it keeps otherwise, for example the current one.
+func (s session) clean(stop stops, all bool) error {
 	if err := s.ensureService(stop.first); err != nil {
 		return err
 	}
@@ -400,12 +402,19 @@ func (s session) clean(stop stops) error {
 			selected = append(selected, e)
 		}
 	}
-	images, err := s.oldImages(stop.first)
+	images, skipped, err := s.unusedImages(stop.first, all)
 	if stop.first.Err() != nil {
 		return context.Cause(stop.first)
 	}
+	unclear, kind := "old images", "old image"
+	if all {
+		unclear, kind = "the images", "image"
+		for _, reason := range skipped {
+			s.out.warn("Kept %s", reason)
+		}
+	}
 	if err != nil {
-		err = fmt.Errorf("old images were not checked, no image was deleted: %w", err)
+		err = fmt.Errorf("%s were not checked, no image was deleted: %w", unclear, err)
 	}
 	if len(selected)+len(images) == 0 {
 		if err == nil {
@@ -420,12 +429,16 @@ func (s session) clean(stop stops) error {
 	// The session itself can stay, so the question names only its leftovers.
 	var what []string
 	if len(images) > 0 {
-		what = append(what, count(len(images), "old image"))
+		number := count(len(images), kind)
+		if all {
+			number += " of clonejail"
+		}
+		what = append(what, number)
 	}
 	if len(selected) > 0 {
 		what = append(what, "the leftovers of "+count(len(selected), "session"))
 	}
-	return s.removeAll(stop, selected, images, false, "Remove "+strings.Join(what, " and ")+"? Saved code is kept. [y/N] ", err)
+	return s.removeAll(stop, selected, images, all, false, "Remove "+strings.Join(what, " and ")+"? Saved code is kept. [y/N] ", err)
 }
 
 func count(n int, what string) string {
@@ -448,7 +461,7 @@ func (s session) purge(stop stops, name string) error {
 		if e.status == active || e.status == unknown {
 			return e.refuse()
 		}
-		return s.removeAll(stop, []entry{e}, nil, true, "Delete this session with its code? [y/N] ", nil)
+		return s.removeAll(stop, []entry{e}, nil, false, true, "Delete this session with its code? [y/N] ", nil)
 	}
 	entries, err := s.entries(stop.first)
 	if err != nil {
@@ -466,11 +479,12 @@ func (s session) purge(stop stops, name string) error {
 		s.out.done("Nothing to purge")
 		return nil
 	}
-	return s.removeAll(stop, selected, nil, true, fmt.Sprintf("Delete all listed sessions (%d) with their code? [y/N] ", len(selected)), nil)
+	return s.removeAll(stop, selected, nil, false, true, fmt.Sprintf("Delete all listed sessions (%d) with their code? [y/N] ", len(selected)), nil)
 }
 
-// removeAll gets in failed a problem from before the question. It counts only after y, because the answer no is no error.
-func (s session) removeAll(stop stops, selected []entry, images []imageRow, code bool, question string, failed error) error {
+// removeAll deletes the code of the sessions only with code. With all, the images need not be old.
+// It gets in failed a problem from before the question. It counts only after y, because the answer no is no error.
+func (s session) removeAll(stop stops, selected []entry, images []imageRow, all, code bool, question string, failed error) error {
 	var lists []string
 	var rows [][]cell
 	for _, e := range selected {
@@ -514,7 +528,7 @@ func (s session) removeAll(stop stops, selected []entry, images []imageRow, code
 			return errors.Join(failed, context.Cause(stop.first))
 		}
 		name := image.Configuration.Name
-		removed, err := s.removeImage(image)
+		removed, err := s.removeImage(image, all)
 		if errors.Is(err, errUndecided) { // the others would wait for the same reason
 			for _, next := range images[i+1:] {
 				name += ", " + shortName(next.Configuration.Name)

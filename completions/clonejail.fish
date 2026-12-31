@@ -44,7 +44,7 @@ function __clonejail_wants_saved
     set -l words (__clonejail_words); and test (count $words) -eq 1; and contains -- $words[1] open reopen
 end
 
-# The program refuses the options for purge and completion, so nothing can be between the two words.
+# The program refuses the options for purge, clean and completion, so nothing can be between the two words.
 function __clonejail_wants_word_of
     set -l words (commandline -opc)
     test (count $words) -eq 2; and test $words[2] = $argv[1]
@@ -87,6 +87,7 @@ complete -c clonejail -n __fish_is_first_arg -a version -d 'Show the version'
 complete -c clonejail -n __clonejail_wants_saved -a '(__clonejail_sessions saved interrupted)'
 complete -c clonejail -n '__clonejail_wants_word_of purge' -a '(__clonejail_sessions saved interrupted incomplete)'
 complete -c clonejail -n '__clonejail_wants_word_of purge' -l all -d 'Delete all sessions with their code'
+complete -c clonejail -n '__clonejail_wants_word_of clean' -l all -d 'Remove all images of clonejail, keep saved code'
 complete -c clonejail -n '__clonejail_wants_word_of completion; or __clonejail_wants_word_of completions' -a 'bash zsh fish'
 complete -c clonejail -n '__clonejail_wants_option --port' -l port -x -d 'Port of the application'
 complete -c clonejail -n '__clonejail_wants_option --browser' -l browser -x -a 'chrome chrome-beta firefox firefox-dev none' -d 'Browser of the editor'

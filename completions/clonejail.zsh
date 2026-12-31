@@ -87,6 +87,12 @@ _clonejail() {
         _arguments '1:command: ' '(--all)2:session: _clonejail_sessions saved interrupted incomplete' '(2)--all[Delete all sessions with their code]'
       fi
       ;;
+    clean)
+      # Without a dash, --all would be the only offer, and zsh would insert it at the first Tab.
+      if (( CURRENT == 3 && ! used )) && [[ $words[CURRENT] == -* ]]; then
+        _arguments '1:command: ' '--all[Remove all images of clonejail, keep saved code]'
+      fi
+      ;;
     completion|completions)
       if (( CURRENT == 3 && ! used )); then
         _arguments '1:command: ' '2:shell:(bash fish zsh)'

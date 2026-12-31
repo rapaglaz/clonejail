@@ -147,7 +147,7 @@ func TestZshCompletion(t *testing.T) {
 		}
 	}
 	// The program refuses options for these commands and after a surplus word
-	for _, line := range []string{"list", "--port 3000 purge", "--browser firefox list", "list --browser", "--version", sample + " y", "open x y", "open x y --browser", "--no-install open", "completion zsh x", "--port 3000 completion", "completion --browser", "open --no-install", "open x --no-install", "--no-install purge"} {
+	for _, line := range []string{"list", "--port 3000 purge", "--port 3000 clean", "clean", "clean --all", "--browser firefox list", "list --browser", "--version", sample + " y", "open x y", "open x y --browser", "--no-install open", "completion zsh x", "--port 3000 completion", "completion --browser", "open --no-install", "open x --no-install", "--no-install purge"} {
 		if out := shell(t, "zsh", "-fc", options, "zsh", file, line); out != "" {
 			t.Errorf("%s: %q", line, out)
 		}
@@ -160,6 +160,13 @@ func TestZshCompletion(t *testing.T) {
 	}
 	if out := shell(t, "zsh", "-fc", "_message() { print -r -- $1 }; "+commands, "zsh", file, "--no-install"); out != "URL\n" {
 		t.Errorf("commands after --no-install: %q", out)
+	}
+	// Zsh inserts a single offer at once, so --all must wait for a dash. The list above has the empty word.
+	const typed = `_arguments() { print -l -- "$@" }; words=(clonejail clean "$2"); CURRENT=3; compdef() { }; source "$1"; _clonejail`
+	for _, word := range []string{"-", "--a"} {
+		if out := shell(t, "zsh", "-fc", typed, "zsh", file, word); !strings.Contains(out, "\n--all[") {
+			t.Errorf("clean %s: %q", word, out)
+		}
 	}
 	for _, command := range []string{"completion", "completions"} {
 		if out := shell(t, "zsh", "-fc", options, "zsh", file, command); !strings.Contains(out, "\n2:shell:("+shells+")\n") {
@@ -250,8 +257,13 @@ func testCompletion(t *testing.T, run func(t *testing.T, line string) string) {
 	offered(t, complete("clonejail open "), "done-aaaa", "left-bbbb")
 	offered(t, complete("clonejail purge "), "done-aaaa", "left-bbbb", "half-cccc")
 	offered(t, complete("clonejail clean "))
-	if out := complete("clonejail purge --"); !strings.Contains(out, "--all") {
-		t.Error(out)
+	for _, command := range []string{"purge", "clean"} {
+		if out := words("clonejail " + command + " --"); out != "--all" {
+			t.Errorf("options of %s: %q", command, out)
+		}
+		if out := words("clonejail " + command + " --all --"); out != "" {
+			t.Errorf("options of %s after --all: %q", command, out)
+		}
 	}
 	offered(t, complete("clonejail open done-aaaa "))
 	offered(t, complete("clonejail list "))

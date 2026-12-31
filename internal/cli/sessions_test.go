@@ -599,6 +599,47 @@ func TestOpenFailures(t *testing.T) {
 	})
 }
 
+// Before the lock, clean --all in another terminal does not see the session and can delete the image. Apple container could then download one.
+func TestImageDeletedBeforeLock(t *testing.T) {
+	t.Run("open", func(t *testing.T) {
+		f := setup(t, "image-deleted-at-lock")
+		s := f.seed(t, sample, "R", "work", "vm")
+		status, out, msg := run("open", s.title())
+		if f.get("current-deleted") == "" {
+			t.Fatal("control: the image was not deleted", f.get("calls"))
+		}
+		if status != 1 || !strings.Contains(msg, "the image is missing") || !strings.Contains(msg, "clonejail update") || strings.Contains(f.get("calls"), "run ") {
+			t.Fatal(status, out, msg, f.get("calls"))
+		}
+		// A refused open changes nothing.
+		f.left(t, "work", "vm")
+		if read(s.file()) != "R" {
+			t.Fatalf("state %q", read(s.file()))
+		}
+	})
+	t.Run("new session", func(t *testing.T) {
+		f := setup(t, "")
+		s := session{url: sample, owner: strings.ToLower(rand.Text()), port: "4300", state: f.stateDir(), out: newScreen(io.Discard), messages: newScreen(io.Discard)}
+		once := syncFile
+		t.Cleanup(func() { syncFile = once })
+		// The state file is written under the lock, after the first look at the images.
+		syncFile = func(file *os.File) error {
+			write(f.dir+"/current-deleted", "yes")
+			return once(file)
+		}
+		err := s.start(stops{t.Context(), t.Context()})
+		if f.get("current-deleted") == "" {
+			t.Fatal("control: the image was not deleted", err)
+		}
+		if err == nil || !strings.Contains(err.Error(), "the image was deleted in the meantime") || strings.Contains(f.get("calls"), "run ") || strings.Contains(f.get("calls"), "volume create") || strings.Contains(f.get("calls"), "build") {
+			t.Fatal(err, f.get("calls"))
+		}
+		if f.states() != "" {
+			t.Fatal("state file remains:", f.states())
+		}
+	})
+}
+
 func TestPick(t *testing.T) {
 	f := setup(t, "")
 	one := f.seed(t, sample, "R", "work")
@@ -1332,6 +1373,181 @@ func TestCleanKeepsImages(t *testing.T) {
 	})
 }
 
+func TestCleanAll(t *testing.T) {
+	const newTag, undated = "clonejail:aaaaaaaaaaaa", "clonejail:bbbbbbbbbbbb"
+	prepare := func(t *testing.T, fault string) fixture {
+		t.Helper()
+		f := setup(t, fault)
+		t.Setenv("NO_COLOR", "1")
+		write(f.dir+"/all-images", "yes") // the fake refuses to delete the current image without it
+		f.image(oldTag, oldDate)
+		return f
+	}
+	current := func(f fixture) bool { return f.get("current-deleted") == "" }
+
+	t.Run("all", func(t *testing.T) {
+		f := prepare(t, "")
+		f.image(newTag, newDate)
+		f.putImage(fakeImage{fakeRepository + undated, "sha256:b", "", "", oldDate})
+		f.image("clonejail:mine", oldDate)
+		keep := f.seed(t, sample, "R", "work")
+		broken := f.seed(t, "https://example.com/o/broken", "C", "work")
+		if status, _, msg := run("clean", "--all"); status != 1 || !strings.Contains(msg, "needs a terminal") || strings.Contains(f.get("calls"), "delete") {
+			t.Fatal("without a terminal:", status, msg)
+		}
+		if status, out := f.answer(t, "n\n", "clean", "--all"); status != 0 || !strings.Contains(out, "Nothing removed.") || strings.Contains(f.get("calls"), "delete") {
+			t.Fatal("answer no:", status, out)
+		}
+		status, out := f.answer(t, "y\n", "clean", "--all")
+		list, result, _ := strings.Cut(out, "[y/N]")
+		for tag, reason := range map[string]string{oldTag: "687 MB\r\n", imageTag(): "current image", newTag: "built later", undated: "no date"} {
+			if !regexp.MustCompile("\n  "+tag+"  .*"+reason).MatchString(list) || !strings.Contains(result, "Removed "+tag) {
+				t.Errorf("%s not announced or not reported: %s", tag, out)
+			}
+		}
+		if status != 0 || !strings.Contains(list, "Remove 4 images of clonejail and the leftovers of 1 session?") {
+			t.Error(status, out)
+		}
+		if current(f) || f.hasTag(oldTag) || f.hasTag(newTag) || f.hasTag(undated) || !f.hasTag("clonejail:mine") || strings.Contains(f.get("calls"), "delete --force docker.io/library/node") {
+			t.Error("wrong images deleted:", f.get("calls"))
+		}
+		if !f.has(keep, "work") || read(keep.file()) != "R" || f.has(broken, "work") {
+			t.Error("wrong code deleted:", f.get("calls"))
+		}
+		if status, out, msg := run("clean", "--all"); status != 0 || !strings.Contains(out, "Nothing to clean") {
+			t.Error("second run:", status, out, msg)
+		}
+	})
+
+	// Without the current image or its date, clean cannot tell which images are old. With --all this does not matter.
+	for _, fault := range []string{"absent", "images-current-date"} {
+		t.Run(fault, func(t *testing.T) {
+			f := prepare(t, fault)
+			if status, out := f.answer(t, "y\n", "clean", "--all"); status != 0 || f.hasTag(oldTag) || strings.Contains(out, "Without the current image") != (fault != "absent") {
+				t.Fatal(status, out)
+			}
+		})
+	}
+
+	// Each case has the old image too. Its removal shows that clean reached the images at all.
+	for name, test := range map[string]struct {
+		change func(t *testing.T, f fixture)
+		want   []string // the reasons
+		kept   []string
+	}{
+		"used by a container": {func(t *testing.T, f fixture) {
+			f.image(newTag, newDate)
+			f.use(f.seed(t, sample, "-", "vm"), "vm", fakeRepository+newTag+" sha256:x")
+		}, []string{"Kept " + newTag + ": a container uses it"}, []string{newTag}},
+		"used under another name": {func(t *testing.T, f fixture) {
+			f.image(newTag, newDate)
+			f.use(f.seed(t, sample, "-", "vm"), "vm", "docker.io/library/mine:1 sha256:"+newTag)
+		}, []string{"Kept " + newTag + ": a container uses it"}, []string{newTag}},
+		"second tag": {func(t *testing.T, f fixture) {
+			f.image(newTag, newDate)
+			f.putImage(fakeImage{fakeRepository + "mine:1", "sha256:" + newTag, newDate, fakeRepository + newTag, newDate})
+		}, []string{"Kept " + newTag + ": it has a second tag, mine:1"}, []string{newTag, "mine:1"}},
+		"second tag of clonejail": {func(t *testing.T, f fixture) {
+			f.image(newTag, newDate)
+			f.putImage(fakeImage{fakeRepository + undated, "sha256:" + newTag, newDate, fakeRepository + newTag, newDate})
+		}, []string{"Kept " + newTag + ": it has a second tag, " + undated, "Kept " + undated + ": it is a second tag of " + newTag}, []string{newTag, undated}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := prepare(t, "")
+			test.change(t, f)
+			status, out := f.answer(t, "y\n", "clean", "--all")
+			list, _, _ := strings.Cut(out, "[y/N]")
+			if status != 0 || current(f) || f.hasTag(oldTag) {
+				t.Fatal(status, out, f.get("calls"))
+			}
+			for _, want := range test.want {
+				if !strings.Contains(list, want) {
+					t.Errorf("no %q in %s", want, list)
+				}
+			}
+			for _, tag := range test.kept {
+				if !f.hasTag(tag) || strings.Contains(out, "Removed "+tag) {
+					t.Errorf("%s deleted: %s", tag, f.get("calls"))
+				}
+			}
+		})
+	}
+
+	t.Run("nothing left", func(t *testing.T) {
+		f := prepare(t, "absent")
+		f.use(f.seed(t, sample, "-", "vm"), "vm", fakeRepository+oldTag+" sha256:x")
+		if status, out, msg := run("clean", "--all"); status != 0 || !strings.Contains(out, "Kept "+oldTag) || !strings.Contains(out, "Nothing to clean") || !f.hasTag(oldTag) {
+			t.Fatal(status, out, msg)
+		}
+	})
+
+	for _, test := range []string{"images-fail", "images-current-unreadable", "container without image", "active session without VM"} {
+		t.Run(test, func(t *testing.T) {
+			f := prepare(t, "")
+			switch test {
+			case "container without image":
+				f.use(f.seed(t, sample, "-", "vm"), "vm", "unclear")
+			case "active session without VM":
+				f.occupy(t, f.seed(t, sample, "R", "work"))
+			default:
+				t.Setenv("CJ_FAULT", test)
+			}
+			broken := f.seed(t, "https://example.com/o/broken", "C", "work")
+			status, out := f.answer(t, "y\n", "clean", "--all")
+			if status != 1 || f.has(broken, "work") || !strings.Contains(out, "no image was deleted") || strings.Contains(out, "clean\r\n") {
+				t.Error(status, out)
+			}
+			if !f.hasTag(oldTag) || !current(f) || strings.Contains(f.get("calls"), "image delete") {
+				t.Error("deleted without knowledge")
+			}
+		})
+	}
+
+	// After a crash and an update, open removes a VM with an old image under its lock. Then it starts one with the current image.
+	for _, when := range []string{"before the list", "during the question"} {
+		t.Run("active session with an old VM "+when, func(t *testing.T) {
+			f := prepare(t, "")
+			f.image(newTag, newDate)
+			s := f.seed(t, sample, "R", "work", "vm")
+			f.use(s, "vm", fakeRepository+oldTag+" sha256:"+oldTag)
+			if when == "before the list" {
+				f.occupy(t, s)
+			}
+			c := f.console(t, "clean", "--all")
+			c.expect(t, "[y/N] ")
+			want, wanted := "Kept "+imageTag()+": an active session can need it", 0
+			if when == "during the question" {
+				f.occupy(t, s)
+				want, wanted = imageTag()+": the image was used or changed", 1
+			}
+			c.press(t, "y\n")
+			status := c.end(t)
+			if !current(f) || !strings.Contains(c.String(), want) {
+				t.Fatal("current image not kept:", status, c, f.get("calls"))
+			}
+			// The other image shows that clean reached the images at all.
+			if f.hasTag(newTag) || !f.hasTag(oldTag) || !f.has(s, "vm") {
+				t.Fatal("wrong images deleted:", c, f.get("calls"))
+			}
+			if status != wanted {
+				t.Fatal(status, c)
+			}
+		})
+	}
+
+	t.Run("container starts", func(t *testing.T) {
+		f := prepare(t, "")
+		s := f.seed(t, sample, "R", "work")
+		c := f.console(t, "clean", "--all")
+		c.expect(t, "[y/N] ")
+		f.put(s, "vm", nil) // it uses the current image
+		c.press(t, "y\n")
+		if status := c.end(t); status != 1 || !current(f) || f.hasTag(oldTag) || !strings.Contains(c.String(), imageTag()+": the image was used or changed") {
+			t.Fatal(status, c, f.get("calls"))
+		}
+	})
+}
+
 // occupy holds the lock like a session in another terminal.
 func (f fixture) occupy(t *testing.T, s session) {
 	t.Helper()
@@ -1362,7 +1578,7 @@ func TestCleanImageMessages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if removed, err := s.removeImage(images[fakeRepository+oldTag]); !removed || err != nil {
+	if removed, err := s.removeImage(images[fakeRepository+oldTag], false); !removed || err != nil {
 		t.Fatal(removed, err)
 	}
 	if calls == "" {
@@ -1533,7 +1749,7 @@ func TestListWarningUnread(t *testing.T) {
 
 // A script must be able to tell an interrupted question from the answer no.
 func TestInterruptedQuestion(t *testing.T) {
-	for _, command := range []string{"clean", "purge --all", "purge"} {
+	for _, command := range []string{"clean", "clean --all", "purge --all", "purge"} {
 		t.Run(command, func(t *testing.T) {
 			f := setup(t, "")
 			s := f.seed(t, sample, "R", "work", "vm")
@@ -1598,7 +1814,7 @@ func TestListNotShown(t *testing.T) {
 			if command == "purge" {
 				err = s.purge(stops{ctx, ctx}, allSessions)
 			} else {
-				err = s.clean(stops{ctx, ctx})
+				err = s.clean(stops{ctx, ctx}, false)
 			}
 			cancel()
 			<-done
@@ -1873,6 +2089,13 @@ func TestRemovalList(t *testing.T) {
 		{"only sessions", "", "clean", true, false, sessions + "ROWS" + "\n" +
 			"{bold}Remove the leftovers of 2 sessions? Saved code is kept. [y/N] {reset}"},
 		{"only images", "", "clean", false, true, images + "{bold}Remove 1 old image? Saved code is kept. [y/N] {reset}"},
+		{"all images", "", "clean --all", false, true, "{bold}{yellow}Old images (1){reset}\n  {dim}NAME{reset}                    {dim}BUILT{reset}             {dim}PACKED{reset}\n" +
+			"  {cyan}" + oldTag + "{reset}  2026-01-02 09:00  687 MB\n\n" +
+			"{bold}{yellow}Images that clean keeps without --all (1){reset}\n  {dim}NAME{reset}                    {dim}BUILT{reset}             {dim}PACKED{reset}  {dim}KEPT BECAUSE{reset}\n" +
+			"  {yellow}" + imageTag() + "{reset}  {yellow}2026-01-10 09:00{reset}  {yellow}687 MB{reset}  {yellow}current image{reset}\n\n" +
+			"  All images of Apple container use {bold}{white}28.6 GB{reset}, unpacked copies included.\n\n" +
+			"{yellow}!{reset} Without the current image, open and new sessions need a new build and your consent to the license.\n\n" +
+			"{bold}Remove 2 images of clonejail? Saved code is kept. [y/N] {reset}"},
 		{"purge", "", "purge --all", true, false, sessions + "ROWS" + "\n" +
 			"{bold}Delete all listed sessions (2) with their code? [y/N] {reset}"},
 	} {

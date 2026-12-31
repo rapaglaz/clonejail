@@ -72,11 +72,11 @@ const fakeRepository = "docker.io/library/"
 func fakeImages() []fakeImage {
 	images := []fakeImage{{fakeRepository + "node:26-trixie-slim", "sha256:node", "", "", "2026-01-01T00:00:00Z"}}
 	name, date := fakeRepository+imageTag(), "2026-01-10T00:00:00Z"
-	switch os.Getenv("CJ_FAULT") {
-	case "absent", "images-current-unreadable": // the short list still has the second one
-	case "images-current-date":
+	switch fault := os.Getenv("CJ_FAULT"); {
+	case read("current-deleted") != "", fault == "absent", fault == "images-current-unreadable": // the short list still has the last one
+	case fault == "images-current-date":
 		images = append(images, fakeImage{name, "sha256:current", "", name, date})
-	case "images-date":
+	case fault == "images-date":
 		images = append(images, fakeImage{name, "sha256:current", "yesterday", name, date})
 	default:
 		images = append(images, fakeImage{name, "sha256:current", date, name, date})
@@ -127,6 +127,10 @@ func fake(dir string, args []string) int {
 	fmt.Fprintln(f, call)
 	f.Close()
 	fault := os.Getenv("CJ_FAULT")
+	// Another clean --all deletes the current image while open takes the lock. The first list of volumes finds the session.
+	if fault == "image-deleted-at-lock" && strings.Count(read("calls"), "volume list ") == 2 {
+		write("current-deleted", "yes")
+	}
 	pause := func(stage string) {
 		if fault == "hang-"+stage {
 			write("waiting", stage)
@@ -222,7 +226,7 @@ func fake(dir string, args []string) int {
 			return 1
 		}
 		fmt.Println("clonejail:another")
-		if fault != "absent" {
+		if fault != "absent" && read("current-deleted") == "" {
 			fmt.Println(imageTag())
 		}
 		files, _ := os.ReadDir("images")
@@ -286,7 +290,8 @@ func fake(dir string, args []string) int {
 		}
 		json.NewEncoder(os.Stdout).Encode(rows)
 	case strings.HasPrefix(call, "image delete --force ") && len(args) == 4:
-		if last == fakeRepository+imageTag() || !strings.HasPrefix(last, fakeRepository+"clonejail:") {
+		current := last == fakeRepository+imageTag()
+		if current && read("all-images") == "" || !strings.HasPrefix(last, fakeRepository+"clonejail:") {
 			write("unexpected", call)
 			return 1
 		}
@@ -305,6 +310,9 @@ func fake(dir string, args []string) int {
 		}
 		if len(names) == 0 || slices.Contains(names, last) {
 			names = []string{last}
+		}
+		if current && names[0] == last {
+			write("current-deleted", "yes")
 		}
 		os.Remove("images/" + filepath.Base(names[0]))
 		if fault == "image-vanishes" {
@@ -332,6 +340,9 @@ func fake(dir string, args []string) int {
 			return 1
 		}
 	case args[0] == "run" || strings.HasPrefix(call, "volume create "):
+		if args[0] == "run" && read("current-deleted") != "" {
+			return 1
+		}
 		labels := map[string]string{}
 		for i, arg := range args {
 			if arg == "--label" {
