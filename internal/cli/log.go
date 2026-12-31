@@ -9,12 +9,13 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"unicode/utf8"
 	"unsafe"
 )
 
 const (
 	red, yellow, green = "\x1b[31m", "\x1b[33m", "\x1b[32m"
-	cyan, bold         = "\x1b[36m", "\x1b[1m"
+	cyan, bold, dim    = "\x1b[36m", "\x1b[1m", "\x1b[2m"
 	reset              = "\x1b[0m"
 
 	lineLimit = 1000
@@ -90,6 +91,41 @@ func (o *screen) paint(color, text string) string {
 		return text
 	}
 	return color + text + reset
+}
+
+// cell is a part of a table. An empty colour leaves the text as it is.
+type cell struct{ color, text string }
+
+// table returns a list with a title and the number of its rows. The package tabwriter would count the colours as text.
+func (o *screen) table(title string, head []string, rows [][]cell) string {
+	var first []cell
+	for _, name := range head {
+		first = append(first, cell{dim, name})
+	}
+	lines := append([][]cell{first}, rows...)
+	widths := make([]int, len(head))
+	for _, line := range lines {
+		for i, c := range line {
+			widths[i] = max(widths[i], utf8.RuneCountInString(c.text))
+		}
+	}
+	var text strings.Builder
+	text.WriteString(o.paint(bold, fmt.Sprintf("%s (%d)", title, len(rows))) + "\n")
+	for _, line := range lines {
+		for i, c := range line {
+			text.WriteString("  ")
+			if c.color == "" {
+				text.WriteString(c.text)
+			} else {
+				text.WriteString(o.paint(c.color, c.text))
+			}
+			if i < len(line)-1 {
+				text.WriteString(strings.Repeat(" ", widths[i]-utf8.RuneCountInString(c.text)))
+			}
+		}
+		text.WriteString("\n")
+	}
+	return text.String()
 }
 
 func (o *screen) say(color, sign, format string, args ...any) {
