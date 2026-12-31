@@ -127,7 +127,6 @@ func TestZshCompletion(t *testing.T) {
 		{"reopen --port 3000 done-aaaa", " reopen done-aaaa", "--browser", "_clonejail_sessions saved interrupted"},
 		{"open done-aaaa --browser", " open done-aaaa --browser", "--port --browser", "_clonejail_sessions saved interrupted"},
 		{"purge", " purge", "", "_clonejail_sessions saved interrupted incomplete"},
-		{"clean", " clean", "", ""},
 		{"--no-install", "", "--port --browser", "_clonejail_commands"},
 		{"--no-install --port 3000 " + sample, " " + sample, "--browser", ""},
 		{sample + " --no-install --browser", " " + sample + " --browser", "--port --browser", ""},
@@ -148,7 +147,7 @@ func TestZshCompletion(t *testing.T) {
 		}
 	}
 	// The program refuses options for these commands and after a surplus word
-	for _, line := range []string{"list", "--port 3000 purge", "--port 3000 clean", "clean --all", "--browser firefox list", "list --browser", "--version", sample + " y", "open x y", "open x y --browser", "--no-install open", "completion zsh x", "--port 3000 completion", "completion --browser", "open --no-install", "open x --no-install", "--no-install purge"} {
+	for _, line := range []string{"list", "--port 3000 purge", "--port 3000 clean", "clean", "clean --all", "--browser firefox list", "list --browser", "--version", sample + " y", "open x y", "open x y --browser", "--no-install open", "completion zsh x", "--port 3000 completion", "completion --browser", "open --no-install", "open x --no-install", "--no-install purge"} {
 		if out := shell(t, "zsh", "-fc", options, "zsh", file, line); out != "" {
 			t.Errorf("%s: %q", line, out)
 		}
@@ -162,8 +161,12 @@ func TestZshCompletion(t *testing.T) {
 	if out := shell(t, "zsh", "-fc", "_message() { print -r -- $1 }; "+commands, "zsh", file, "--no-install"); out != "URL\n" {
 		t.Errorf("commands after --no-install: %q", out)
 	}
-	if out := shell(t, "zsh", "-fc", options, "zsh", file, "clean"); !strings.Contains(out, "\n--all[") {
-		t.Errorf("options of clean: %q", out)
+	// Zsh inserts a single offer at once, so --all must wait for a dash. The list above has the empty word.
+	const typed = `_arguments() { print -l -- "$@" }; words=(clonejail clean "$2"); CURRENT=3; compdef() { }; source "$1"; _clonejail`
+	for _, word := range []string{"-", "--a"} {
+		if out := shell(t, "zsh", "-fc", typed, "zsh", file, word); !strings.Contains(out, "\n--all[") {
+			t.Errorf("clean %s: %q", word, out)
+		}
 	}
 	for _, command := range []string{"completion", "completions"} {
 		if out := shell(t, "zsh", "-fc", options, "zsh", file, command); !strings.Contains(out, "\n2:shell:("+shells+")\n") {

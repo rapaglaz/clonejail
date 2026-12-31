@@ -127,6 +127,10 @@ func fake(dir string, args []string) int {
 	fmt.Fprintln(f, call)
 	f.Close()
 	fault := os.Getenv("CJ_FAULT")
+	// Another clean --all deletes the current image while open takes the lock. The first list of volumes finds the session.
+	if fault == "image-deleted-at-lock" && strings.Count(read("calls"), "volume list ") == 2 {
+		write("current-deleted", "yes")
+	}
 	pause := func(stage string) {
 		if fault == "hang-"+stage {
 			write("waiting", stage)
@@ -336,6 +340,9 @@ func fake(dir string, args []string) int {
 			return 1
 		}
 	case args[0] == "run" || strings.HasPrefix(call, "volume create "):
+		if args[0] == "run" && read("current-deleted") != "" {
+			return 1
+		}
 		labels := map[string]string{}
 		for i, arg := range args {
 			if arg == "--label" {

@@ -359,11 +359,6 @@ func (s session) reopen(stop stops, name, port string) error {
 	if chosen.status != saved && chosen.status != interrupted {
 		return chosen.refuse()
 	}
-	if found, err := s.hasImage(stop.first); err != nil {
-		return err
-	} else if !found {
-		return errors.New("the image is missing and open downloads nothing\nBuild it with: clonejail update")
-	}
 	f, e, err := chosen.hold(stop.first)
 	if err != nil {
 		return fmt.Errorf("%s: %w", chosen.name, err)
@@ -371,6 +366,12 @@ func (s session) reopen(stop stops, name, port string) error {
 	defer f.Close()
 	if e.status != saved && e.status != interrupted {
 		return e.refuse()
+	}
+	// Only under the lock, because before it clean --all does not see the session and can delete the image.
+	if found, err := s.hasImage(stop.first); err != nil {
+		return err
+	} else if !found {
+		return errors.New("the image is missing and open downloads nothing\nBuild it with: clonejail update")
 	}
 	// The R that was read can exist only in memory after an earlier failed Sync. A new write makes it durable.
 	if err := mark(f, ready); err != nil {

@@ -599,6 +599,47 @@ func TestOpenFailures(t *testing.T) {
 	})
 }
 
+// Before the lock, clean --all in another terminal does not see the session and can delete the image. Apple container could then download one.
+func TestImageDeletedBeforeLock(t *testing.T) {
+	t.Run("open", func(t *testing.T) {
+		f := setup(t, "image-deleted-at-lock")
+		s := f.seed(t, sample, "R", "work", "vm")
+		status, out, msg := run("open", s.title())
+		if f.get("current-deleted") == "" {
+			t.Fatal("control: the image was not deleted", f.get("calls"))
+		}
+		if status != 1 || !strings.Contains(msg, "the image is missing") || !strings.Contains(msg, "clonejail update") || strings.Contains(f.get("calls"), "run ") {
+			t.Fatal(status, out, msg, f.get("calls"))
+		}
+		// A refused open changes nothing.
+		f.left(t, "work", "vm")
+		if read(s.file()) != "R" {
+			t.Fatalf("state %q", read(s.file()))
+		}
+	})
+	t.Run("new session", func(t *testing.T) {
+		f := setup(t, "")
+		s := session{url: sample, owner: strings.ToLower(rand.Text()), port: "4300", state: f.stateDir(), out: newScreen(io.Discard), messages: newScreen(io.Discard)}
+		once := syncFile
+		t.Cleanup(func() { syncFile = once })
+		// The state file is written under the lock, after the first look at the images.
+		syncFile = func(file *os.File) error {
+			write(f.dir+"/current-deleted", "yes")
+			return once(file)
+		}
+		err := s.start(stops{t.Context(), t.Context()})
+		if f.get("current-deleted") == "" {
+			t.Fatal("control: the image was not deleted", err)
+		}
+		if err == nil || !strings.Contains(err.Error(), "the image was deleted in the meantime") || strings.Contains(f.get("calls"), "run ") || strings.Contains(f.get("calls"), "volume create") || strings.Contains(f.get("calls"), "build") {
+			t.Fatal(err, f.get("calls"))
+		}
+		if f.states() != "" {
+			t.Fatal("state file remains:", f.states())
+		}
+	})
+}
+
 func TestPick(t *testing.T) {
 	f := setup(t, "")
 	one := f.seed(t, sample, "R", "work")

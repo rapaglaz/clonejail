@@ -91,6 +91,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 | `purge --all` with sessions in use or in an unknown state | Skip and name them, delete the others after one question | `TestPurgeAll`, `TestUnknownState` |
 | `open` or `purge <name>` of an active session, a name with more than one match | Refuse | `TestOpen`, `TestPick` |
 | `open` without the image or the volume | Refuse, download and create nothing | `TestOpenFailures` |
+| `clean --all` deletes the image after `open` or a new session started, but before its lock | Refuse, start no VM. `open` changes nothing, a new session leaves nothing behind | `TestImageDeletedBeforeLock` |
 | A failed list | An error, never "no sessions" | `TestListError` |
 | `update` without consent or with a failed build | The current image stays | `TestUpdate` |
 | The service runs, but macOS does not forward IPv4, for example because of a VPN | `doctor` warns and names the command that turns it on, with status 0 | `TestDoctorNetwork` |

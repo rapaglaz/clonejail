@@ -88,7 +88,8 @@ _clonejail() {
       fi
       ;;
     clean)
-      if (( CURRENT == 3 && ! used )); then
+      # Without a dash, --all would be the only offer, and zsh would insert it at the first Tab.
+      if (( CURRENT == 3 && ! used )) && [[ $words[CURRENT] == -* ]]; then
         _arguments '1:command: ' '--all[Remove all images of clonejail, keep saved code]'
       fi
       ;;
