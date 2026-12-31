@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -113,24 +114,26 @@ func readable(bytes uint64) string {
 	return fmt.Sprintf("%.1f GB", float64(bytes)/1e9)
 }
 
-// describe returns the lines above the question of clean. The date can warn about an image that another version still needs.
+// describe returns the list of images above the question of clean. The date can warn about an image that another version still needs.
 // The sizes only inform, so a missing one does not stop the removal.
 func (s session) describe(ctx context.Context, images []imageRow) string {
-	var text strings.Builder
+	var rows [][]cell
 	for _, image := range images {
 		date, _ := image.built()
-		fmt.Fprintf(&text, "%s  old image, built %s", shortName(image.Configuration.Name), date.Local().Format("2006-01-02 15:04"))
+		packed := "unknown"
 		if size := image.size(); size > 0 {
-			text.WriteString(", " + readable(size) + " packed")
+			packed = readable(size)
 		}
-		text.WriteString("\n")
+		rows = append(rows, []cell{{"", shortName(image.Configuration.Name)}, {"", date.Local().Format("2006-01-02 15:04")}, {dim, packed}})
 	}
+	// Images can share layers, so a sum of the packed sizes would promise too much space.
+	note := ""
 	if space, err := s.imageSpace(ctx); err != nil {
-		fmt.Fprintf(&text, "Cannot check the space of the images: %v\n", err)
+		note = s.out.paint(yellow, fmt.Sprintf("Cannot check the space of the images: %v", err))
 	} else {
-		fmt.Fprintf(&text, "All images of Apple container use %s, unpacked copies included.\n", readable(space))
+		note = s.out.paint(dim, fmt.Sprintf("All images of Apple container use %s, unpacked copies included.", readable(space)))
 	}
-	return text.String()
+	return s.out.table("Old images", []string{"NAME", "BUILT", "PACKED"}, rows) + "\n  " + note + "\n"
 }
 
 // outdated returns the images of clonejail that were built before the current one. One that was built later can belong to another version.
@@ -175,7 +178,7 @@ func (s session) outdated(ctx context.Context) (map[string]imageRow, error) {
 	return old, nil
 }
 
-// oldImages returns the outdated images that nothing uses. An error means that no image can be deleted.
+// oldImages returns the outdated images that nothing uses, the oldest first. An error means that no image can be deleted.
 func (s session) oldImages(ctx context.Context) ([]imageRow, error) {
 	images, err := s.outdated(ctx)
 	if err != nil || len(images) == 0 {
@@ -211,7 +214,11 @@ func (s session) oldImages(ctx context.Context) ([]imageRow, error) {
 			old = append(old, row)
 		}
 	}
-	slices.SortFunc(old, func(a, b imageRow) int { return strings.Compare(a.Configuration.Name, b.Configuration.Name) })
+	slices.SortFunc(old, func(a, b imageRow) int {
+		first, _ := a.built()
+		second, _ := b.built()
+		return cmp.Or(first.Compare(second), strings.Compare(a.Configuration.Name, b.Configuration.Name))
+	})
 	return old, nil
 }
 

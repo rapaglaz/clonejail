@@ -417,7 +417,22 @@ func (s session) clean(stop stops) error {
 		s.out.warn("%v", err)
 		err = errors.New("no image was deleted, the reason is above the question")
 	}
-	return s.removeAll(stop, selected, images, false, "Remove these leftovers? Saved code is kept. [y/N] ", err)
+	// The session itself can stay, so the question names only its leftovers.
+	var what []string
+	if len(images) > 0 {
+		what = append(what, count(len(images), "old image"))
+	}
+	if len(selected) > 0 {
+		what = append(what, "the leftovers of "+count(len(selected), "session"))
+	}
+	return s.removeAll(stop, selected, images, false, "Remove "+strings.Join(what, " and ")+"? Saved code is kept. [y/N] ", err)
+}
+
+func count(n int, what string) string {
+	if n != 1 {
+		what += "s"
+	}
+	return fmt.Sprintf("%d %s", n, what)
 }
 
 // purge deletes saved code too, of one session or of all.
@@ -456,19 +471,26 @@ func (s session) purge(stop stops, name string) error {
 
 // removeAll gets in failed a problem from before the question. It counts only after y, because the answer no is no error.
 func (s session) removeAll(stop stops, selected []entry, images []imageRow, code bool, question string, failed error) error {
+	var lists []string
+	var rows [][]cell
 	for _, e := range selected {
-		what := "delete everything"
+		state, removes := cell{yellow, e.status}, cell{red, "everything"}
+		if e.status == saved {
+			state.color = ""
+		}
 		if !code && e.status == interrupted {
-			what = "delete the VM, keep the code"
+			removes = cell{"", "VM, the code is kept"}
 		}
-		if _, err := fmt.Fprintf(s.out, "%s  %s  %s  %s\n", e.name, e.status, e.url, what); err != nil {
-			return fmt.Errorf("the list cannot be shown, nothing removed: %w", err)
-		}
+		rows = append(rows, []cell{{"", e.name}, state, {"", e.url}, removes})
+	}
+	if len(rows) > 0 {
+		lists = append(lists, s.out.table("Sessions", []string{"NAME", "STATE", "URL", "REMOVES"}, rows))
 	}
 	if len(images) > 0 {
-		if _, err := fmt.Fprint(s.out, s.describe(stop.first, images)); err != nil {
-			return fmt.Errorf("the list cannot be shown, nothing removed: %w", err)
-		}
+		lists = append(lists, s.describe(stop.first, images))
+	}
+	if _, err := fmt.Fprintln(s.out, strings.Join(lists, "\n")); err != nil {
+		return fmt.Errorf("the list cannot be shown, nothing removed: %w", err)
 	}
 	if !s.interactive() {
 		return errors.New("the question before a removal needs a terminal, nothing removed")
