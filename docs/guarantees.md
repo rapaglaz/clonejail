@@ -24,6 +24,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 | The start of the service fails, is interrupted or has no effect | An error with the start command. No volume and no download | `TestServiceStartFails` |
 | License refused, Ctrl+C, end of input or no terminal | No image build, volume creation or download | `TestLicenseRefused`, `TestUpdate` |
 | A question that is not visible, because the output goes to a file, to `/dev/null` or fails | No answer counts, nothing is deleted or built | `TestInvisibleQuestion`, `TestAnswer`, `TestLicenseNotShown` |
+| `--help` or `-h` together with a command and any other words, for example `purge <name> --help` | Only the help of this command, status 0. Nothing is started, changed or deleted | `TestCommandHelp` |
 | Ctrl+C at the question of `clean` or `purge` | Nothing is removed. An error names the signal, with status 1. The answer no has status 0 | `TestInterruptedQuestion` |
 | Ctrl+C during the build of the image | The error names the signal | `TestInterruptedUpdate` |
 | An answer without the end of the line or with more than 100 characters | It does not count, also when it starts with `y` | `TestAnswer` |

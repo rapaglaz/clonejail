@@ -20,10 +20,58 @@ func TestHelp(t *testing.T) {
 	}
 }
 
+func TestCommandHelp(t *testing.T) {
+	f := setup(t, "")
+	kept := f.seed(t, sample, "R", "work")
+	for command, words := range map[string][]string{
+		"open": {"clonejail open <name>", "--port N", "1024 to 65535", "--browser NAME", browserVariable}, "purge": {"clonejail purge <name>", "--all"},
+		"completion": {"bash", "zsh", "fish"}, "list": nil, "clean": nil, "update": nil, "doctor": nil, "version": nil,
+	} {
+		status, text, stderr := run(command, "--help")
+		if status != 0 || stderr != "" || text == usage || !strings.Contains(text, "\nUsage\n  clonejail "+command) {
+			t.Errorf("%s: status %d, stdout %q, stderr %q", command, status, text, stderr)
+		}
+		for _, word := range words {
+			if !strings.Contains(text, word) {
+				t.Errorf("%s: no %q in %q", command, word, text)
+			}
+		}
+		// The help wins over all other words, also over wrong ones.
+		for _, args := range [][]string{
+			{command, "-h"}, {"help", command}, {"--help", command}, {command, kept.title(), "--help"}, {command, "--all", "x", "--help"},
+			{"--port", "80", command, "--help"}, {command, "--browser", "--help"}, {"--no-install", command, "--help"}, {"help", command, "--help"},
+			{"--all", command, "--help"}, {"--port=3000", command, "--help"},
+		} {
+			if status, stdout, stderr := run(args...); status != 0 || stdout != text || stderr != "" {
+				t.Errorf("%q: status %d, stdout %q, stderr %q", args, status, stdout, stderr)
+			}
+		}
+	}
+	for alias, command := range aliases {
+		_, want, _ := run(command, "--help")
+		if status, stdout, _ := run(alias, "--help"); status != 0 || stdout != want {
+			t.Errorf("%s: status %d, stdout %q", alias, status, stdout)
+		}
+	}
+	for _, args := range [][]string{{sample, "--help"}, {"--port", "3000", "-h"}, {"help", "help"}} {
+		if status, stdout, _ := run(args...); status != 0 || stdout != usage {
+			t.Errorf("%q: status %d, stdout %q", args, status, stdout)
+		}
+	}
+	for _, args := range [][]string{{"udpate", "--help"}, {"help", "udpate"}, {"help", "udpate", "--help"}} {
+		if status, stdout, stderr := run(args...); status != 2 || stdout != "" || !strings.Contains(stderr, `Unknown command or option: "udpate"`) {
+			t.Errorf("%q: status %d, stdout %q, stderr %q", args, status, stdout, stderr)
+		}
+	}
+	if calls := f.get("calls"); calls != "" || !f.has(kept, "work") {
+		t.Error("the help started something:", calls)
+	}
+}
+
 func TestHelpColors(t *testing.T) {
 	f := setup(t, "")
-	help := func() string {
-		c := f.console(t, "help")
+	help := func(args ...string) string {
+		c := f.console(t, append([]string{"help"}, args...)...)
 		if status := c.end(t); status != 0 {
 			t.Fatal(status, c)
 		}
@@ -45,6 +93,19 @@ func TestHelpColors(t *testing.T) {
 		}
 	}
 	if plain := strings.NewReplacer(cyan, "", bold, "", reset, "").Replace(colored); plain != usage {
+		t.Errorf("the colours change the text: %q", plain)
+	}
+	open := help("open")
+	for _, line := range []string{
+		bold + "Usage" + reset,
+		"  " + cyan + "clonejail" + reset + " " + cyan + "open" + reset + " " + bold + "<name>" + reset + " [" + cyan + "--port" + reset + " " + bold + "N" + reset + "] [" + cyan + "--browser" + reset + " " + bold + "NAME" + reset + "]",
+		"  clonejail open my-project --port 3000",
+	} {
+		if !strings.Contains(open, "\n"+line+"\n") {
+			t.Errorf("no line %q in\n%s", line, open)
+		}
+	}
+	if plain := strings.NewReplacer(cyan, "", bold, "", reset, "").Replace(open); plain != helps["open"] {
 		t.Errorf("the colours change the text: %q", plain)
 	}
 	t.Setenv("NO_COLOR", "1")

@@ -31,6 +31,7 @@ Setup
   update                    Build the image again
   completion <shell>        Show how to install the completion for bash, zsh or fish
   help | version            Show this help or the version
+  <command> --help          Show the parameters of one command
 
 Options for <https-url> and open
   --port N                  Port of the application (new session: 4200)
@@ -82,10 +83,11 @@ var (
 	}
 
 	// In the help, a line without a full stop is a heading, and two spaces end a command or an option.
-	// A | separates two alternatives and is not typed, so it is not a word and gets no style.
+	// A | separates two alternatives and [ ] mark an optional part. They are not typed, so they get no style.
 	helpHeading     = regexp.MustCompile(`(?m)^\S.*[^.\n]$`)
+	helpUsage       = regexp.MustCompile(`\nUsage\n(?:  \S+(?: \S+)*\n)+`) // without an explanation after the command
 	helpSyntax      = regexp.MustCompile(`(?m)^  \S+(?: \S+)*  `)
-	helpWord        = regexp.MustCompile(`[^\s|]+`)
+	helpWord        = regexp.MustCompile(`[^\s|\[\]]+`)
 	helpPlaceholder = regexp.MustCompile(`^(<.*>|[A-Z]+)$`)
 )
 
@@ -119,6 +121,13 @@ func validPort(port string) bool {
 func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		args = []string{"help"}
+	}
+	if command, wanted := helpFor(args); wanted {
+		text, ok := helps[command]
+		if !ok {
+			return misuse(stderr, "Unknown command or option", command)
+		}
+		return showHelp(stdout, text)
 	}
 	// The options can be anywhere, so they are taken out before the command is read.
 	var words []string
@@ -158,12 +167,17 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(words) == 0 {
 		return misuse(stderr, "Missing URL or command after", args[len(args)-1])
 	}
-	command, rest := words[0], words[1:]
-	if name, ok := aliases[command]; ok {
-		command = name
-	}
+	command, rest := mainName(words[0]), words[1:]
 	switch command {
-	case "help", "version", "list", "update", "doctor":
+	case "help":
+		target = command
+		if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+			target, rest = mainName(rest[0]), rest[1:]
+			if helps[target] == "" {
+				return misuse(stderr, "Unknown command or option", target)
+			}
+		}
+	case "version", "list", "update", "doctor":
 	case "clean":
 		if len(rest) == 1 && validName.MatchString(rest[0]) {
 			fmt.Fprintf(stderr, "clean takes no name and keeps saved code. To delete this session with its code:\n  clonejail purge %s\n", rest[0])
@@ -242,9 +256,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	switch command {
 	case "help":
-		out := newScreen(stdout)
-		fmt.Fprint(out, help(out))
-		return 0
+		return showHelp(stdout, helps[target])
 	case "version":
 		version := "unknown"
 		if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
@@ -311,7 +323,13 @@ To see the script: clonejail completion %s | cat
 `, file, out.paint(cyan, line), note, shell)
 }
 
-func help(out *screen) string {
+func showHelp(stdout io.Writer, text string) int {
+	out := newScreen(stdout)
+	fmt.Fprint(out, help(out, text))
+	return 0
+}
+
+func help(out *screen, text string) string {
 	word := func(text string) string {
 		if helpPlaceholder.MatchString(text) {
 			return out.paint(bold, text)
@@ -320,7 +338,11 @@ func help(out *screen) string {
 	}
 	syntax := func(text string) string { return helpWord.ReplaceAllStringFunc(text, word) }
 	heading := func(text string) string { return out.paint(bold, text) }
-	return helpSyntax.ReplaceAllStringFunc(helpHeading.ReplaceAllStringFunc(usage, heading), syntax)
+	text = helpUsage.ReplaceAllStringFunc(text, func(lines string) string {
+		const title = "\nUsage\n"
+		return title + syntax(strings.TrimPrefix(lines, title))
+	})
+	return helpSyntax.ReplaceAllStringFunc(helpHeading.ReplaceAllStringFunc(text, heading), syntax)
 }
 
 func misuse(stderr io.Writer, problem, arg string) int {
