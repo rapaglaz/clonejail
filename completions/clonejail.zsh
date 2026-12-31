@@ -87,6 +87,11 @@ _clonejail() {
         _arguments '1:command: ' '(--all)2:session: _clonejail_sessions saved interrupted incomplete' '(2)--all[Delete all sessions with their code]'
       fi
       ;;
+    clean)
+      if (( CURRENT == 3 && ! used )); then
+        _arguments '1:command: ' '--all[Remove all images of clonejail, keep saved code]'
+      fi
+      ;;
     completion|completions)
       if (( CURRENT == 3 && ! used )); then
         _arguments '1:command: ' '2:shell:(bash fish zsh)'

@@ -25,7 +25,7 @@ func TestCommandHelp(t *testing.T) {
 	kept := f.seed(t, sample, "R", "work")
 	for command, words := range map[string][]string{
 		"open": {"clonejail open <name>", "--port N", "1024 to 65535", "--browser NAME", browserVariable}, "purge": {"clonejail purge <name>", "--all"},
-		"completion": {"bash", "zsh", "fish"}, "list": nil, "clean": nil, "update": nil, "doctor": nil, "version": nil,
+		"completion": {"bash", "zsh", "fish"}, "list": nil, "clean": {"--all", "current one"}, "update": nil, "doctor": nil, "version": nil,
 	} {
 		status, text, stderr := run(command, "--help")
 		if status != 0 || stderr != "" || text == usage || !strings.Contains(text, "\nUsage\n  clonejail "+command) {
@@ -140,7 +140,11 @@ func TestWrongArguments(t *testing.T) {
 		{[]string{"open", "../x"}, `Invalid name: "../x"`},
 		{[]string{"clean", ""}, `Unexpected argument: ""`},
 		{[]string{"clean", "x"}, "clonejail purge x"},
-		{[]string{"clean", "--all"}, `Unexpected argument: "--all"`},
+		{[]string{"clean", "--all", "x"}, `Unexpected argument: "x"`},
+		{[]string{"clean", "x", "--all"}, `Unexpected argument: "x"`},
+		{[]string{"clean", "--all", "--all"}, `Unexpected argument: "--all"`},
+		{[]string{"clean", "--force"}, `Unexpected argument: "--force"`},
+		{[]string{"clean", "--all", "--port", "3000"}, `Unexpected argument: "--port"`},
 		{[]string{"purge"}, `Missing name or --all after: "purge"`},
 		{[]string{"purge", ""}, `Invalid name: ""`},
 		{[]string{"purge", "--force"}, `Invalid name: "--force"`},

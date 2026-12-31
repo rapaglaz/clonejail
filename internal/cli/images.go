@@ -35,6 +35,8 @@ type imageRow struct {
 		}
 	}
 	Variants []struct{ Size uint64 }
+
+	kept string // why clean without --all keeps it, empty for an old image
 }
 
 // size is the size of the packed layers. On the disk an image needs more, because Apple container keeps an unpacked copy too.
@@ -114,137 +116,196 @@ func readable(bytes uint64) string {
 	return fmt.Sprintf("%.1f GB", float64(bytes)/1e9)
 }
 
-// describe returns the list of images above the question of clean. The date can warn about an image that another version still needs.
+// describe returns the lists of images above the question of clean. The date can warn about an image that another version still needs.
 // The sizes only inform, so a missing one does not stop the removal.
 func (s session) describe(ctx context.Context, images []imageRow) string {
-	var rows [][]cell
+	var old, others [][]cell
+	needed := false
 	for _, image := range images {
-		date, _ := image.built()
-		packed := "unknown"
+		name, built, packed := shortName(image.Configuration.Name), "unknown", "unknown"
+		if date, ok := image.built(); ok {
+			built = date.Local().Format("2006-01-02 15:04")
+		}
 		if size := image.size(); size > 0 {
 			packed = readable(size)
 		}
-		rows = append(rows, []cell{{cyan, shortName(image.Configuration.Name)}, {"", date.Local().Format("2006-01-02 15:04")}, {"", packed}})
+		if image.kept == "" {
+			old = append(old, []cell{{cyan, name}, {"", built}, {"", packed}})
+		} else {
+			others = append(others, []cell{{yellow, name}, {yellow, built}, {yellow, packed}, {yellow, image.kept}})
+			needed = needed || name == imageTag()
+		}
+	}
+	var parts []string
+	if len(old) > 0 {
+		parts = append(parts, s.out.table("Old images", []string{"NAME", "BUILT", "PACKED"}, old))
+	}
+	if len(others) > 0 {
+		parts = append(parts, s.out.table("Images that clean keeps without --all", []string{"NAME", "BUILT", "PACKED", "KEPT BECAUSE"}, others))
 	}
 	// Images can share layers, so a sum of the packed sizes would promise too much space.
-	note := ""
 	if space, err := s.imageSpace(ctx); err != nil {
-		note = s.out.paint(yellow, fmt.Sprintf("Cannot check the space of the images: %v", err))
+		parts = append(parts, "  "+s.out.paint(yellow, fmt.Sprintf("Cannot check the space of the images: %v", err))+"\n")
 	} else {
-		note = fmt.Sprintf("All images of Apple container use %s, unpacked copies included.", s.out.paint(bold+white, readable(space)))
+		parts = append(parts, fmt.Sprintf("  All images of Apple container use %s, unpacked copies included.\n", s.out.paint(bold+white, readable(space))))
 	}
-	return s.out.table("Old images", []string{"NAME", "BUILT", "PACKED"}, rows) + "\n  " + note + "\n"
+	if needed {
+		parts = append(parts, s.out.paint(yellow, "!")+" Without the current image, open and new sessions need a new build and your consent to the license.\n")
+	}
+	return strings.Join(parts, "\n")
 }
 
-// outdated returns the images of clonejail that were built before the current one. One that was built later can belong to another version.
+// candidates returns the images of clonejail that were built before the current one. One that was built later can belong to another version.
 // After an update the image of another version can be outdated too, so the list above the question shows the dates.
-func (s session) outdated(ctx context.Context) (map[string]imageRow, error) {
+// With all, it returns the other images of clonejail too. Skipped has the reason for each one that even then must stay.
+func (s session) candidates(ctx context.Context, all bool) (found map[string]imageRow, skipped []string, err error) {
 	images, err := s.images(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	current, ok := images[repository+imageTag()]
-	if !ok {
-		return nil, nil // there is nothing to compare with
+	current, exists := images[repository+imageTag()]
+	limit, dated := current.built()
+	if !all {
+		if !exists {
+			return nil, nil, nil // there is nothing to compare with
+		}
+		if !dated {
+			return nil, nil, fmt.Errorf("%s has no date of its build", imageTag())
+		}
 	}
-	limit, ok := current.built()
-	if !ok {
-		return nil, fmt.Errorf("%s has no date of its build", imageTag())
-	}
-	names := map[string]int{}
-	for _, row := range images {
-		names[row.Configuration.Descriptor.Annotations[builtAs]]++
-	}
-	old := map[string]imageRow{}
+	builds := map[string][]string{}
 	for name, row := range images {
+		build := row.Configuration.Descriptor.Annotations[builtAs]
+		builds[build] = append(builds[build], name)
+	}
+	found = map[string]imageRow{}
+	for name, row := range images {
+		if !ownImage.MatchString(name) {
+			continue
+		}
 		date, ok := row.built()
-		if !ownImage.MatchString(name) || !ok || !date.Before(limit) {
+		switch {
+		case name == repository+imageTag():
+			row.kept = "current image"
+		case !exists:
+			row.kept = "no current image"
+		case !dated:
+			row.kept = "no date of the current image"
+		case !ok:
+			row.kept = "no date"
+		case !date.Before(limit):
+			row.kept = "built later"
+		}
+		if row.kept != "" && !all {
 			continue
 		}
 		// An image whose annotation has another name is a second tag that somebody added.
 		// "image delete" looks for the annotation before the name, so for the first tag it could delete the second one.
-		others := names[name]
-		switch row.Configuration.Descriptor.Annotations[builtAs] {
-		case "":
-		case name:
-			others--
-		default:
+		if build := row.Configuration.Descriptor.Annotations[builtAs]; build != "" && build != name {
+			skipped = append(skipped, fmt.Sprintf("%s: it is a second tag of %s", shortName(name), printable(shortName(build))))
 			continue
 		}
-		if others == 0 {
-			old[name] = row
+		var tags []string
+		for _, other := range builds[name] {
+			if other != name {
+				tags = append(tags, printable(shortName(other)))
+			}
 		}
+		if len(tags) > 0 {
+			slices.Sort(tags)
+			skipped = append(skipped, fmt.Sprintf("%s: it has a second tag, %s", shortName(name), strings.Join(tags, ", ")))
+			continue
+		}
+		found[name] = row
 	}
-	return old, nil
+	return found, skipped, nil
 }
 
 // oldImages returns the outdated images that nothing uses, the oldest first. An error means that no image can be deleted.
 func (s session) oldImages(ctx context.Context) ([]imageRow, error) {
-	images, err := s.outdated(ctx)
+	old, _, err := s.unusedImages(ctx, false)
+	return old, err
+}
+
+// unusedImages returns the candidates that no container uses, the old ones first. Skipped is for clean --all, which tells why an image stays.
+func (s session) unusedImages(ctx context.Context, all bool) (unused []imageRow, skipped []string, err error) {
+	images, skipped, err := s.candidates(ctx, all)
 	if err != nil || len(images) == 0 {
-		return nil, err // containers and sessions do not matter when there is nothing to delete
+		return nil, skipped, err // containers and sessions do not matter when there is nothing to delete
 	}
 	containers, err := s.resources(ctx, false)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	used := map[string]bool{}
 	for id, r := range containers {
 		image := r.Configuration.Image
 		if image.Reference == "" || image.Descriptor.Digest == "" {
-			return nil, fmt.Errorf("the image of the container %s is unknown", printable(id))
+			return nil, nil, fmt.Errorf("the image of the container %s is unknown", printable(id))
 		}
 		used[image.Reference], used[image.Descriptor.Digest] = true, true
 	}
 	// After the list of containers, so that a VM which starts or ends in between is noticed.
 	entries, err := s.entries(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, e := range entries {
 		_, runs := containers[e.session.name("vm")]
 		_, downloads := containers[e.session.name("fetch")]
 		if e.status == active && !runs && !downloads {
-			return nil, fmt.Errorf("%s is active without a VM, so its image is unknown. It starts, or it waits for an answer in its terminal\nThen run again: clonejail clean", e.name)
+			again := "clonejail clean"
+			if all {
+				again += " " + allImages
+			}
+			return nil, nil, fmt.Errorf("%s is active without a VM, so its image is unknown. It starts, or it waits for an answer in its terminal\nThen run again: %s", e.name, again)
 		}
 	}
-	var old []imageRow
 	for name, row := range images {
-		if !used[name] && !used[row.Configuration.Descriptor.Digest] {
-			old = append(old, row)
+		if used[name] || used[row.Configuration.Descriptor.Digest] {
+			skipped = append(skipped, shortName(name)+": a container uses it")
+			continue
 		}
+		unused = append(unused, row)
 	}
-	slices.SortFunc(old, func(a, b imageRow) int {
+	slices.Sort(skipped)
+	slices.SortFunc(unused, func(a, b imageRow) int {
+		if (a.kept == "") != (b.kept == "") {
+			if a.kept == "" {
+				return -1
+			}
+			return 1
+		}
 		first, _ := a.built()
 		second, _ := b.built()
 		return cmp.Or(first.Compare(second), strings.Compare(a.Configuration.Name, b.Configuration.Name))
 	})
-	return old, nil
+	return unused, skipped, nil
 }
 
 // errUndecided means that no image can be deleted now, and not only this one.
 var errUndecided = errors.New("not deleted")
 
 // removeImage returns false when the image was already gone. Like for a VM, a stopped terminal must not delay the confirmation.
-func (s session) removeImage(image imageRow) (removed bool, err error) {
+func (s session) removeImage(image imageRow, all bool) (removed bool, err error) {
 	err = s.quietly(func(quiet session) error {
-		removed, err = quiet.removeImageNow(image)
+		removed, err = quiet.removeImageNow(image, all)
 		return err
 	})
 	return removed, err
 }
 
 // removeImageNow decides again from new lists, and only about the image that was shown above the question.
-func (s session) removeImageNow(image imageRow) (bool, error) {
+func (s session) removeImageNow(image imageRow, all bool) (bool, error) {
 	name := image.Configuration.Name
 	// Like the removal of a VM, it does not stop at Ctrl+C.
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	old, err := s.oldImages(ctx)
+	free, _, err := s.unusedImages(ctx, all)
 	if err != nil {
 		return false, fmt.Errorf("%w: %w", errUndecided, err)
 	}
-	unused := slices.ContainsFunc(old, image.same)
+	unused := slices.ContainsFunc(free, image.same)
 	var reason error
 	if unused {
 		// force only ignores an image that another clean has just deleted.

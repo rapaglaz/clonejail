@@ -70,6 +70,7 @@ the local image, the tools in it and other processes of your account.
   keep the VM.
 - Unsaved changes in the browser are lost at Ctrl+C. Save the files first.
 - An `unknown` session keeps its code, but `open` refuses it. What happens with it is your decision.
-- Avoid concurrent image builds because they share the Apple builder. Only `clonejail clean` deletes [old images](usage.md#old-images).
+- Avoid concurrent image builds because they share the Apple builder. Only `clonejail clean` deletes [images](usage.md#old-images).
   If another version of clonejail starts a session with an old image in the moment of its deletion, the start fails. Saved code is kept.
+  With `clean --all` this can happen with the current image too.
   The same can happen while `open` of another version removes a VM that a crash left, because this VM can have another image.

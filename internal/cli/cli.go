@@ -23,7 +23,7 @@ Usage
 
 Sessions
   list                      Show all sessions
-  clean                     Remove leftovers and old images, keep saved code
+  clean [--all]             Remove leftovers and old images, keep saved code
   purge <name> | --all      Delete one session or all of them with the code
 
 Setup
@@ -98,6 +98,9 @@ var aliases = map[string]string{
 
 // allSessions is not a valid name, so it cannot be confused with a session.
 const allSessions = "--all"
+
+// allImages lets clean remove the images that it keeps otherwise.
+const allImages = "--all"
 
 // origin is the source of a session. For a pull or merge request, ref is its code on the server and branch the local name.
 type origin struct{ repo, link, ref, branch string }
@@ -182,6 +185,9 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		if len(rest) == 1 && validName.MatchString(rest[0]) {
 			fmt.Fprintf(stderr, "clean takes no name and keeps saved code. To delete this session with its code:\n  clonejail purge %s\n", rest[0])
 			return 2
+		}
+		if len(rest) > 0 && rest[0] == allImages {
+			target, rest = rest[0], rest[1:]
 		}
 	case "open", "purge":
 		if len(rest) == 0 {
@@ -290,7 +296,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "list":
 		err = s.list(stop.first)
 	case "clean":
-		err = s.clean(stop)
+		err = s.clean(stop, target == allImages)
 	case "purge":
 		err = s.purge(stop, target)
 	case "open":

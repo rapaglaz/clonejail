@@ -92,6 +92,7 @@ Open the printed application link in the same private window. The printed link o
 | `clonejail open <name> [--port N] [--browser NAME]` | Open the saved code in a new VM. `reopen` is the same command |
 | `clonejail list` | Show the name, state, port and URL of all sessions. `ls` is the same command |
 | `clonejail clean` | Show leftovers and old images, ask once and remove them. Saved code is kept |
+| `clonejail clean --all` | Remove all other images of clonejail too, also the current one. The next session then needs a new build |
 | `clonejail purge <name>` | Delete a session that is not in use, with its code, after a question |
 | `clonejail purge --all` | Show all sessions, ask once and delete them with their code. Sessions in use or in an unknown state are skipped |
 | `clonejail update` | Build the image again without a cache. Saved sessions use it from the next `open` |
@@ -129,21 +130,18 @@ Read [all known limits](docs/security.md#known-limits) before use.
 
 ## Uninstall
 
-Delete the code of all sessions first, then the old images. Both commands ask once. `purge` skips sessions in use or in an unknown state,
+Delete the code of all sessions first, then all images of clonejail. Both commands ask once. `purge` skips sessions in use or in an unknown state,
 so check that the list of sessions is empty:
 
 ```sh
 clonejail purge --all
-clonejail clean
+clonejail clean --all
 clonejail list
-container image list
 ```
 
-`clean` keeps the current image and images that were built later. Only when no session is left, delete each remaining image of clonejail
-with its tag from the list, then the program, the completions and the state files:
+If `clean` kept an image, it printed the reason. Only when no session is left, delete the program, the completions and the state files:
 
 ```sh
-container image delete clonejail:TAG
 rm -f ~/.local/bin/clonejail
 rm -f ~/.local/share/bash-completion/completions/clonejail
 rm -f ~/.local/share/zsh/site-functions/_clonejail ~/.local/share/fish/vendor_completions.d/clonejail.fish
@@ -151,7 +149,7 @@ rm -f ~/.config/fish/completions/clonejail.fish
 rm -rf ~/.local/state/clonejail
 ```
 
-The build also leaves its base image `node` in the list. Delete it too if no other program uses it.
+The build also leaves its base image `node`. `container image list` shows it. Delete it too if no other program uses it.
 
 After an installation with mise, use `mise unuse -g github:rapaglaz/clonejail` to delete the program.
 If you added a line for the completions to the configuration of your shell, remove it too.

@@ -44,12 +44,17 @@ It has no parameters.
 	"clean": `Remove leftovers of sessions and old images of clonejail. Saved code is kept.
 
 Usage
-  clonejail clean
+  clonejail clean [--all]
+
+Parameters
+  --all     All images of clonejail, also the current one and those that were built later.
+            Then "clonejail open" and new sessions need a new build and your consent to the license
 
 It shows what it removes and asks once. Only the answer y removes something.
 The size of an image is the packed one. With its unpacked copy it needs more space on the disk.
 An image is old when it was built before the current one and no container uses it.
-It has no parameters. To delete a session with its code, use "clonejail purge".
+An image that a container uses or that has a second tag always stays.
+To delete a session with its code, use "clonejail purge".
 `,
 
 	"purge": `Delete one session or all of them with the code.

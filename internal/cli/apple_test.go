@@ -604,7 +604,7 @@ func TestAppleImage(t *testing.T) {
 	if err != nil || slices.ContainsFunc(old, before[current].same) || slices.ContainsFunc(old, tagged[repository+tag].same) {
 		t.Fatalf("old images %v: %v", old, err)
 	}
-	if removed, err := s.removeImage(tagged[repository+tag]); removed || err == nil {
+	if removed, err := s.removeImage(tagged[repository+tag], false); removed || err == nil {
 		t.Fatal("an image that is not old was accepted for deletion")
 	}
 	// The second time stands for another clean that was faster.
@@ -628,7 +628,7 @@ func TestAppleSession(t *testing.T) {
 		err := map[string]func() error{
 			"start": func() error { return s.start(stop) },
 			"open":  func() error { return s.reopen(stop, s.title(), "") },
-			"clean": func() error { return s.clean(stop) },
+			"clean": func() error { return s.clean(stop, false) },
 		}[step]()
 		if err != nil {
 			t.Fatal(err)

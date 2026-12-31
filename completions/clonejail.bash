@@ -84,10 +84,10 @@ _clonejail() {
         ((count <= 2 && ! no_install)) || return 0
         options=${options/ --no-install / }
         ;;
-    purge | completion | completions)
+    purge | clean | completion | completions)
         ((count == 1 && ! used)) || return 0
         options=''
-        [[ $command != purge ]] || options=--all
+        [[ $command != purge && $command != clean ]] || options=--all
         ;;
     *) return 0 ;;
     esac

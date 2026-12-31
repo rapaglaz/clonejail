@@ -186,6 +186,11 @@ another default registry than `docker.io`. An image of clonejail that cannot be 
 `container image delete clonejail:<tag>`.
 The image of a VM that `clean` has just removed is deleted by the next `clean`.
 
+`clonejail clean --all` removes the other images of clonejail too: the current one, those that were built later and those without a date.
+It lists them separately in yellow with the reason why `clean` keeps them, and asks the same question. It also works without the current image.
+Afterwards `open` asks for `clonejail update` first, and a new session builds the image. Both need your consent to the license again.
+Saved code stays. An image that a container uses or that has a second tag stays too, and the line `Kept` says why.
+
 An older version that is still installed needs its image again. Its saved sessions stay, but `open` asks for `clonejail update` first.
 
 ## Download without a connection
