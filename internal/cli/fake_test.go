@@ -232,6 +232,15 @@ func fake(dir string, args []string) int {
 				fmt.Println(strings.TrimPrefix(one.Name, fakeRepository))
 			}
 		}
+	case call == "system df --format json":
+		switch fault {
+		case "df-fail":
+			return 1
+		case "df-empty":
+			fmt.Println("{}")
+		default:
+			fmt.Println(`{"images":{"active":0,"reclaimable":28629106688,"sizeInBytes":28629106688,"total":15}}`)
+		}
 	case call == "image list --format json":
 		pause("images")
 		rows := []any{}
@@ -249,7 +258,11 @@ func fake(dir string, args []string) int {
 				annotations["org.opencontainers.image.created"] = one.Built
 			}
 			descriptor := map[string]any{"digest": one.Digest, "annotations": annotations}
-			rows = append(rows, map[string]any{"id": one.Digest, "configuration": map[string]any{"name": one.Name, "creationDate": one.Layer, "descriptor": descriptor}})
+			row := map[string]any{"id": one.Digest, "configuration": map[string]any{"name": one.Name, "creationDate": one.Layer, "descriptor": descriptor}}
+			if fault != "images-no-size" {
+				row["variants"] = []any{map[string]any{"size": 686857519}}
+			}
+			rows = append(rows, row)
 		}
 		if read("images-fail") != "" { // from now on, also for a program that already runs
 			return 1

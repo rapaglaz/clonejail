@@ -96,7 +96,7 @@ Open the printed application link in the same private window. The printed link o
 | `clonejail purge --all` | Show all sessions, ask once and delete them with their code. Sessions in use or in an unknown state are skipped |
 | `clonejail update` | Build the image again without a cache. Saved sessions use it from the next `open` |
 | `clonejail completion bash\|zsh\|fish` | Show how to install the [completion](docs/usage.md#shell-completions) for this shell |
-| `clonejail doctor` | Check the setup and the sessions. It changes nothing |
+| `clonejail doctor` | Check the setup, the images with their space and the sessions. It changes nothing |
 | `clonejail <command> --help` | Show the parameters of one command. `clonejail help <command>` does the same |
 
 Keep clonejail in its own terminal tab, not in the background. The process forwards the ports and asks about the code.
