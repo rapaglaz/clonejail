@@ -110,10 +110,13 @@ func (s session) examine(ctx context.Context, home string, r *report) {
 	}
 	if found, err := s.hasImage(ctx); err != nil {
 		r.bad("Image", fmt.Sprintf("Cannot check the image: %v", err))
-	} else if found {
-		r.good("Image", imageTag())
 	} else {
-		r.bad("Image", imageTag()+" is missing", "Build it with: "+command("clonejail update"))
+		if found {
+			r.good("Image", imageTag())
+		} else {
+			r.bad("Image", imageTag()+" is missing", "Build it with: "+command("clonejail update"))
+		}
+		s.examineImages(ctx, r, command)
 	}
 
 	entries, err := s.entries(ctx)
@@ -137,6 +140,44 @@ func (s session) examine(ctx context.Context, home string, r *report) {
 		default:
 			r.odd(e.name, "unknown, "+e.problem, e.advice(command)...)
 		}
+	}
+}
+
+// examineImages only informs, so a problem is a warning.
+func (s session) examineImages(ctx context.Context, r *report, command func(string) string) {
+	images, err := s.images(ctx)
+	if err != nil {
+		r.odd("Images", fmt.Sprintf("Cannot check the images: %v", err))
+		return
+	}
+	own := 0
+	for name := range images {
+		if ownImage.MatchString(name) {
+			own++
+		}
+	}
+	text := fmt.Sprintf("%d of clonejail", own)
+	var hints []string
+	old, unclear := s.oldImages(ctx)
+	if len(old) > 0 {
+		text += fmt.Sprintf(", %d old", len(old))
+	}
+	space, err := s.imageSpace(ctx)
+	if err != nil {
+		hints = append(hints, fmt.Sprintf("Cannot check the space of the images: %v", err))
+	} else {
+		text += ". All images of Apple container use " + readable(space)
+	}
+	if unclear != nil {
+		hints = append(hints, strings.ReplaceAll(fmt.Sprintf("Old images were not checked: %v", unclear), "\n", "\n      "))
+	}
+	if len(old) > 0 {
+		hints = append(hints, "Remove old images with: "+command("clonejail clean"))
+	}
+	if err != nil || unclear != nil {
+		r.odd("Images", text, hints...)
+	} else {
+		r.row(green, "✓", "Images", text, hints)
 	}
 }
 

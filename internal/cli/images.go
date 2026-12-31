@@ -33,6 +33,15 @@ type imageRow struct {
 			Annotations map[string]string
 		}
 	}
+	Variants []struct{ Size uint64 }
+}
+
+// size is the size of the packed layers. On the disk an image needs more, because Apple container keeps an unpacked copy too.
+func (r imageRow) size() (bytes uint64) {
+	for _, v := range r.Variants {
+		bytes += v.Size
+	}
+	return bytes
 }
 
 // built returns false when the date is missing or invalid.
@@ -78,6 +87,50 @@ func (s session) images(ctx context.Context) (map[string]imageRow, error) {
 		}
 	}
 	return found, nil
+}
+
+// imageSpace returns the space of all images on the disk. Apple container does not tell it for a single image.
+func (s session) imageSpace(ctx context.Context) (uint64, error) {
+	var buf strings.Builder
+	if err := s.container(ctx, short, &buf, "system", "df", "--format", "json"); err != nil {
+		return 0, err
+	}
+	var usage struct{ Images struct{ SizeInBytes *uint64 } }
+	if err := json.Unmarshal([]byte(buf.String()), &usage); err != nil {
+		return 0, err
+	}
+	if usage.Images.SizeInBytes == nil {
+		return 0, errors.New("no size in the answer of Apple container")
+	}
+	return *usage.Images.SizeInBytes, nil
+}
+
+// readable uses decimal units, like Apple container and the Finder.
+func readable(bytes uint64) string {
+	if bytes < 1e9 {
+		return fmt.Sprintf("%.0f MB", float64(bytes)/1e6)
+	}
+	return fmt.Sprintf("%.1f GB", float64(bytes)/1e9)
+}
+
+// describe returns the lines above the question of clean. The date can warn about an image that another version still needs.
+// The sizes only inform, so a missing one does not stop the removal.
+func (s session) describe(ctx context.Context, images []imageRow) string {
+	var text strings.Builder
+	for _, image := range images {
+		date, _ := image.built()
+		fmt.Fprintf(&text, "%s  old image, built %s", shortName(image.Configuration.Name), date.Local().Format("2006-01-02 15:04"))
+		if size := image.size(); size > 0 {
+			text.WriteString(", " + readable(size) + " packed")
+		}
+		text.WriteString("\n")
+	}
+	if space, err := s.imageSpace(ctx); err != nil {
+		fmt.Fprintf(&text, "Cannot check the space of the images: %v\n", err)
+	} else {
+		fmt.Fprintf(&text, "All images of Apple container use %s, unpacked copies included.\n", readable(space))
+	}
+	return text.String()
 }
 
 // outdated returns the images of clonejail that were built before the current one. One that was built later can belong to another version.

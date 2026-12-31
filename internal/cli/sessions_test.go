@@ -1207,9 +1207,12 @@ func TestCleanImages(t *testing.T) {
 	}
 	list, result, _ := strings.Cut(out, "[y/N]")
 	for tag, date := range map[string]string{oldTag: "2026-01-02 09:00", olderTag: "2026-01-01 09:00"} {
-		if !strings.Contains(list, tag+"  old image, built "+date+"  delete it") || !strings.Contains(result, "Removed "+tag) {
+		if !strings.Contains(list, tag+"  old image, built "+date+", 687 MB packed\r\n") || !strings.Contains(result, "Removed "+tag) {
 			t.Errorf("%s not announced or not reported: %s", tag, out)
 		}
+	}
+	if !strings.Contains(list, "\nAll images of Apple container use 28.6 GB, unpacked copies included.\r\n") {
+		t.Error("no space above the question:", out)
 	}
 	if strings.Contains(out, "may not be free") {
 		t.Error("warning without a reason:", out)
@@ -1220,6 +1223,21 @@ func TestCleanImages(t *testing.T) {
 	}
 	if status, out, msg := run("clean"); status != 0 || !strings.Contains(out, "Nothing to clean") {
 		t.Error("second run:", status, out, msg)
+	}
+
+	// The sizes only inform, so without them the images can still be deleted.
+	for fault, want := range map[string]string{
+		"df-fail": "Cannot check the space of the images: exit status 1", "df-empty": "Cannot check the space of the images: no size",
+		"images-no-size": "old image, built 2026-01-02 09:00\r\n",
+	} {
+		t.Run(fault, func(t *testing.T) {
+			f := setup(t, fault)
+			f.image(oldTag, oldDate)
+			status, out := f.answer(t, "y\n", "clean")
+			if list, _, _ := strings.Cut(out, "[y/N]"); status != 0 || !strings.Contains(list, want) || f.hasTag(oldTag) {
+				t.Fatal(status, out)
+			}
+		})
 	}
 
 	t.Run("image stays", func(t *testing.T) {
@@ -1843,6 +1861,38 @@ func TestLogOfSession(t *testing.T) {
 	text := c.String()
 	if !strings.Contains(text, vmPrefix+"VM says Delete") || !strings.Contains(text, "token <token>") || strings.Count(text, f.get("token")) != 1 {
 		t.Fatal("log without prefix or with the token", text)
+	}
+}
+
+// The line only informs, so a problem with it does not change the status.
+func TestDoctorImages(t *testing.T) {
+	real := macOS
+	t.Cleanup(func() { macOS = real })
+	macOS = func() (string, error) { return "27.0", nil }
+	const space = " All images of Apple container use 28.6 GB\n"
+	for _, test := range []struct{ name, fault, want string }{
+		{"no old image", "", "  ✓ Images           1 of clonejail." + space + "\n"},
+		{"old image", "", "  ✓ Images           2 of clonejail, 1 old." + space + "      Remove old images with: clonejail clean\n"},
+		{"no space", "df-fail", "  ! Images           2 of clonejail, 1 old\n      Cannot check the space of the images: exit status 1\n      Remove old images with: clonejail clean\n"},
+		{"no list", "images-fail", "  ! Images           Cannot check the images: cannot list images: exit status 1\n"},
+		{"active session without VM", "", "  ! Images           2 of clonejail." + space + "      Old images were not checked: "},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := setup(t, test.fault)
+			if test.name != "no old image" {
+				f.image(oldTag, oldDate)
+				f.putImage(fakeImage{fakeRepository + "clonejail-other:1", "sha256:other", oldDate, "", oldDate})
+			}
+			if test.name == "active session without VM" {
+				f.occupy(t, f.seed(t, sample, "R", "work"))
+			}
+			if status, out, msg := run("doctor"); status != 0 || !strings.Contains(out, "\n"+test.want) || !strings.Contains(out, "clonejail is ready.") {
+				t.Fatal(status, out, msg)
+			}
+			if calls := f.get("calls"); strings.Contains(calls, "delete") || strings.Contains(calls, "system start") {
+				t.Fatal(calls)
+			}
+		})
 	}
 }
 

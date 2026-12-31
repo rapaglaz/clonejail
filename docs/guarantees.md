@@ -70,7 +70,8 @@ of the installed Apple container and the local image. CI runs only the first gro
 | Session starts or changes while `clean` or `purge` asks | Not touched | `TestCleanDecidesAgain` |
 | Session is opened and saved again while `purge` asks | Not deleted, although the state is the same as before | `TestPurgeAfterUse`, `TestPurgeAll` |
 | `clean` and saved code | Never deleted. `clean <name>` is refused and names `purge` | `TestClean`, `TestWrongArguments` |
-| Old images of clonejail fill the disk | `clean` lists them above its question with the local date of their build, deletes them only after `y` and prints each removed tag | `TestCleanImages` |
+| Old images of clonejail fill the disk | `clean` lists them above its question with the local date of their build and their packed size, deletes them only after `y` and prints each removed tag | `TestCleanImages` |
+| The size of an image or the space of all images cannot be read | `clean` says so or leaves out the size, and still deletes the old images after `y`. `doctor` shows a warning and keeps its status | `TestCleanImages`, `TestDoctorImages` |
 | The current image, one that was built later, one without a date or an image of another program | `clean` never deletes it. Without the current image it deletes none | `TestCleanKeepsImages` |
 | `update` builds the current image again, and another version has an image from before | This image is old too, also when that version is newer. `clean` lists it with its date and deletes it only after `y` | `TestCleanKeepsImages`, `TestCleanImages` |
 | A container uses an old image, also a stopped container or under another name | The image stays | `TestCleanKeepsImages`, `TestAppleSession` |

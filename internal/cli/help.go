@@ -47,6 +47,7 @@ Usage
   clonejail clean
 
 It shows what it removes and asks once. Only the answer y removes something.
+The size of an image is the packed one. With its unpacked copy it needs more space on the disk.
 An image is old when it was built before the current one and no container uses it.
 It has no parameters. To delete a session with its code, use "clonejail purge".
 `,
@@ -69,6 +70,7 @@ It shows what it deletes and asks once. Only the answer y deletes something.
 Usage
   clonejail doctor
 
+It also shows the number of images and the space that all images of Apple container use.
 The status is 1 when something is missing to run a session.
 It has no parameters.
 `,

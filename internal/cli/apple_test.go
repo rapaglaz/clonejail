@@ -580,6 +580,10 @@ func TestAppleImage(t *testing.T) {
 	if _, ok := before[current].built(); !ok || built.Descriptor.Annotations[builtAs] != current {
 		t.Fatalf("the list has no date or no name of the build: %+v", built)
 	}
+	packed := before[current].size()
+	if all, err := s.imageSpace(t.Context()); err != nil || packed == 0 || all <= packed {
+		t.Fatalf("the image has %d bytes, all images %d: %v", packed, all, err)
+	}
 	random := make([]byte, 6)
 	rand.Read(random)
 	tag := "clonejail:" + hex.EncodeToString(random)

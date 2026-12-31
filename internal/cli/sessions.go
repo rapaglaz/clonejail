@@ -465,10 +465,8 @@ func (s session) removeAll(stop stops, selected []entry, images []imageRow, code
 			return fmt.Errorf("the list cannot be shown, nothing removed: %w", err)
 		}
 	}
-	for _, image := range images {
-		// The date can warn about an image that another version still needs.
-		date, _ := image.built()
-		if _, err := fmt.Fprintf(s.out, "%s  old image, built %s  delete it\n", shortName(image.Configuration.Name), date.Local().Format("2006-01-02 15:04")); err != nil {
+	if len(images) > 0 {
+		if _, err := fmt.Fprint(s.out, s.describe(stop.first, images)); err != nil {
 			return fmt.Errorf("the list cannot be shown, nothing removed: %w", err)
 		}
 	}
