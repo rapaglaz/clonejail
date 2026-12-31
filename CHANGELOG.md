@@ -1,3 +1,23 @@
+## [0.7.0](https://github.com/rapaglaz/clonejail/compare/v0.6.2...v0.7.0) (2026-12-31)
+
+### Features
+
+* improve the colours in the lists of clean and purge ([#75](https://github.com/rapaglaz/clonejail/issues/75)) ([2015bc6](https://github.com/rapaglaz/clonejail/commit/2015bc631138114489c52b18b52e17ac42acec2e))
+* remove all images with clean --all ([#76](https://github.com/rapaglaz/clonejail/issues/76)) ([4067e0b](https://github.com/rapaglaz/clonejail/commit/4067e0bb055fe2c04cf8ba9f718e189e03efbcc1))
+* show the help of each command ([#69](https://github.com/rapaglaz/clonejail/issues/69)) ([57a340e](https://github.com/rapaglaz/clonejail/commit/57a340ea2ee2cf1e5380d677ab678afb446df42f))
+* show the lists of clean and purge as tables ([#73](https://github.com/rapaglaz/clonejail/issues/73)) ([16553b1](https://github.com/rapaglaz/clonejail/commit/16553b197b35355679c19511d87af33a50aff91a))
+* show the space of images in doctor and clean ([#71](https://github.com/rapaglaz/clonejail/issues/71)) ([8bc3321](https://github.com/rapaglaz/clonejail/commit/8bc332127c934e0490cbb4eb74f3ceee8d90d4db))
+
+### Bug Fixes
+
+* remove old images in clean ([#68](https://github.com/rapaglaz/clonejail/issues/68)) ([c0a0054](https://github.com/rapaglaz/clonejail/commit/c0a0054fd932f2c82451bebacce49bec24076562))
+
+### Documentation
+
+* keep the old program when a download fails ([#72](https://github.com/rapaglaz/clonejail/issues/72)) ([5c90cea](https://github.com/rapaglaz/clonejail/commit/5c90cea4de1c5c4cd634861289555a3b6f3cfd5f))
+* remove all images in the uninstall steps ([#74](https://github.com/rapaglaz/clonejail/issues/74)) ([98e51d9](https://github.com/rapaglaz/clonejail/commit/98e51d9d0ce5473d5612322a2f115719831c5953))
+* simplify the download of the program ([#70](https://github.com/rapaglaz/clonejail/issues/70)) ([b0d15b0](https://github.com/rapaglaz/clonejail/commit/b0d15b0c0ba9da7ec32809ab0c764d8ad46ef16e))
+
 ## [0.6.2](https://github.com/rapaglaz/clonejail/compare/v0.6.1...v0.6.2) (2026-12-30)
 
 ### Bug Fixes
