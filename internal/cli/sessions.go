@@ -481,7 +481,7 @@ func (s session) removeAll(stop stops, selected []entry, images []imageRow, code
 		if !code && e.status == interrupted {
 			removes = cell{"", "VM, the code is kept"}
 		}
-		rows = append(rows, []cell{{"", e.name}, state, {"", e.url}, removes})
+		rows = append(rows, []cell{{cyan, e.name}, state, {"", e.url}, removes})
 	}
 	if len(rows) > 0 {
 		lists = append(lists, s.out.table("Sessions", []string{"NAME", "STATE", "URL", "REMOVES"}, rows))

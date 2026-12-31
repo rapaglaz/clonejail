@@ -1126,6 +1126,7 @@ func TestServiceUnknown(t *testing.T) {
 }
 
 func TestClean(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
 	f := setup(t, "")
 	keep := f.seed(t, sample, "R", "work")
 	broken := f.seed(t, "https://example.com/o/broken", "C", "work", "fetch")
@@ -1853,12 +1854,12 @@ func TestMessages(t *testing.T) {
 // It checks the lists above the questions, and that NO_COLOR gives the same text without colours.
 func TestRemovalList(t *testing.T) {
 	const (
-		incompleteRow  = "  HALF  {yellow}incomplete{reset}   https://example.com/o/half         {red}everything{reset}\n"
-		interruptedRow = "  LEFT  {yellow}interrupted{reset}  https://example.com/o/left-longer  "
-		sessions       = "{bold}Sessions (2){reset}\n  {dim}NAME{reset}NAMEPAD  {dim}STATE{reset}        {dim}URL{reset}                                {dim}REMOVES{reset}\n"
-		images         = "{bold}Old images (1){reset}\n  {dim}NAME{reset}                    {dim}BUILT{reset}             {dim}PACKED{reset}\n" +
-			"  " + oldTag + "  2026-01-02 09:00  {dim}687 MB{reset}\n\n" +
-			"  {dim}All images of Apple container use 28.6 GB, unpacked copies included.{reset}\n\n"
+		incompleteRow  = "  {cyan}HALF{reset}PAD_ONE  {yellow}incomplete{reset}   https://example.com/o/half         {red}everything{reset}\n"
+		interruptedRow = "  {cyan}LEFT{reset}PAD_TWO  {yellow}interrupted{reset}  https://example.com/o/left-longer  "
+		sessions       = "{bold}{yellow}Sessions (2){reset}\n  {dim}NAME{reset}NAMEPAD  {dim}STATE{reset}        {dim}URL{reset}                                {dim}REMOVES{reset}\n"
+		images         = "{bold}{yellow}Old images (1){reset}\n  {dim}NAME{reset}                    {dim}BUILT{reset}             {dim}PACKED{reset}\n" +
+			"  {cyan}" + oldTag + "{reset}  2026-01-02 09:00  687 MB\n\n" +
+			"  All images of Apple container use {bold}{white}28.6 GB{reset}, unpacked copies included.\n\n"
 	)
 	for _, test := range []struct {
 		name, noColor, command string
@@ -1879,12 +1880,13 @@ func TestRemovalList(t *testing.T) {
 			f := setup(t, "")
 			t.Setenv("TZ", "Asia/Tokyo")
 			t.Setenv("NO_COLOR", test.noColor)
-			var rows, half, left, pad string
+			var rows, half, left, pad, padHalf, padLeft string
 			if test.sessions {
 				a := f.seed(t, "https://example.com/o/half", "C", "work").title()
 				b := f.seed(t, "https://example.com/o/left-longer", "R", "work", "vm").title()
 				width := max(len(a), len(b))
-				half, left = a+strings.Repeat(" ", width-len(a)), b+strings.Repeat(" ", width-len(b))
+				half, left = a, b
+				padHalf, padLeft = strings.Repeat(" ", width-len(a)), strings.Repeat(" ", width-len(b))
 				pad = strings.Repeat(" ", width-len("NAME"))
 				removes := "VM, the code is kept\n"
 				if test.command != "clean" {
@@ -1895,13 +1897,14 @@ func TestRemovalList(t *testing.T) {
 			if test.image {
 				f.image(oldTag, oldDate)
 			}
-			colours := []string{"{bold}", bold, "{dim}", dim, "{red}", red, "{yellow}", yellow, "{reset}", reset}
+			colours := []string{"{bold}", bold, "{dim}", dim, "{white}", white, "{cyan}", cyan, "{red}", red, "{yellow}", yellow, "{reset}", reset}
 			if test.noColor != "" {
 				for i := 1; i < len(colours); i += 2 {
 					colours[i] = ""
 				}
 			}
 			want := strings.NewReplacer("ROWS", rows, "NAMEPAD", pad).Replace(test.want)
+			want = strings.NewReplacer("PAD_ONE", padHalf, "PAD_TWO", padLeft).Replace(want)
 			want = strings.NewReplacer(append(colours, "HALF", half, "LEFT", left)...).Replace(want)
 			status, out := f.answer(t, "n\n", strings.Fields(test.command)...)
 			if out = strings.ReplaceAll(out, "\r\n", "\n"); status != 0 || !strings.HasPrefix(out, want) {
