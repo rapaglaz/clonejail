@@ -75,6 +75,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 | The current image, one that was built later, one without a date or an image of another program | `clean` without `--all` never deletes it. Without the current image it deletes none | `TestCleanKeepsImages` |
 | `clean --all` | Lists all images of clonejail above its question, those that `clean` keeps with the reason. Deletes them only after `y`, but never saved code or an image of another program | `TestCleanAll`, `TestRemovalList` |
 | `clean --all`, and a container uses an image or it has a second tag | The image stays, and a message above the question says why | `TestCleanAll` |
+| `clean --all` while a session is active, for example while `open` replaces a VM with an old image that a crash left | The current image stays, and a message says why | `TestCleanAll` |
 | `clean --all`, and the images or their use are unknown | It deletes no image and says why. It still removes the leftovers of sessions | `TestCleanAll` |
 | `update` builds the current image again, and another version has an image from before | This image is old too, also when that version is newer. `clean` lists it with its date and deletes it only after `y` | `TestCleanKeepsImages`, `TestCleanImages` |
 | A container uses an old image, also a stopped container or under another name | The image stays | `TestCleanKeepsImages`, `TestAppleSession` |

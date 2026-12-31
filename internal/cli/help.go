@@ -53,7 +53,7 @@ Parameters
 It shows what it removes and asks once. Only the answer y removes something.
 The size of an image is the packed one. With its unpacked copy it needs more space on the disk.
 An image is old when it was built before the current one and no container uses it.
-An image that a container uses or that has a second tag always stays.
+An image that a container uses or that has a second tag always stays. The current one also stays while a session is active.
 To delete a session with its code, use "clonejail purge".
 `,
 

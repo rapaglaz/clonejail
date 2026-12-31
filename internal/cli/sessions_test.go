@@ -1503,6 +1503,38 @@ func TestCleanAll(t *testing.T) {
 		})
 	}
 
+	// After a crash and an update, open removes a VM with an old image under its lock. Then it starts one with the current image.
+	for _, when := range []string{"before the list", "during the question"} {
+		t.Run("active session with an old VM "+when, func(t *testing.T) {
+			f := prepare(t, "")
+			f.image(newTag, newDate)
+			s := f.seed(t, sample, "R", "work", "vm")
+			f.use(s, "vm", fakeRepository+oldTag+" sha256:"+oldTag)
+			if when == "before the list" {
+				f.occupy(t, s)
+			}
+			c := f.console(t, "clean", "--all")
+			c.expect(t, "[y/N] ")
+			want, wanted := "Kept "+imageTag()+": an active session can need it", 0
+			if when == "during the question" {
+				f.occupy(t, s)
+				want, wanted = imageTag()+": the image was used or changed", 1
+			}
+			c.press(t, "y\n")
+			status := c.end(t)
+			if !current(f) || !strings.Contains(c.String(), want) {
+				t.Fatal("current image not kept:", status, c, f.get("calls"))
+			}
+			// The other image shows that clean reached the images at all.
+			if f.hasTag(newTag) || !f.hasTag(oldTag) || !f.has(s, "vm") {
+				t.Fatal("wrong images deleted:", c, f.get("calls"))
+			}
+			if status != wanted {
+				t.Fatal(status, c)
+			}
+		})
+	}
+
 	t.Run("container starts", func(t *testing.T) {
 		f := prepare(t, "")
 		s := f.seed(t, sample, "R", "work")

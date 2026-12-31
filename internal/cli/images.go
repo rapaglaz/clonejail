@@ -227,7 +227,7 @@ func (s session) oldImages(ctx context.Context) ([]imageRow, error) {
 	return old, err
 }
 
-// unusedImages returns the candidates that no container uses, the old ones first. Skipped is for clean --all, which tells why an image stays.
+// unusedImages returns the candidates that no container uses and no active session can need, the old ones first. Skipped is for clean --all, which tells why an image stays.
 func (s session) unusedImages(ctx context.Context, all bool) (unused []imageRow, skipped []string, err error) {
 	images, skipped, err := s.candidates(ctx, all)
 	if err != nil || len(images) == 0 {
@@ -250,7 +250,9 @@ func (s session) unusedImages(ctx context.Context, all bool) (unused []imageRow,
 	if err != nil {
 		return nil, nil, err
 	}
+	busy := false
 	for _, e := range entries {
+		busy = busy || e.status == active
 		_, runs := containers[e.session.name("vm")]
 		_, downloads := containers[e.session.name("fetch")]
 		if e.status == active && !runs && !downloads {
@@ -264,6 +266,11 @@ func (s session) unusedImages(ctx context.Context, all bool) (unused []imageRow,
 	for name, row := range images {
 		if used[name] || used[row.Configuration.Descriptor.Digest] {
 			skipped = append(skipped, shortName(name)+": a container uses it")
+			continue
+		}
+		// The VM of an active session can be a leftover with an old image. Then open removes it and starts one with the current image.
+		if busy && name == repository+imageTag() {
+			skipped = append(skipped, shortName(name)+": an active session can need it")
 			continue
 		}
 		unused = append(unused, row)

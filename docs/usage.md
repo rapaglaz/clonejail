@@ -190,6 +190,7 @@ The image of a VM that `clean` has just removed is deleted by the next `clean`.
 It lists them separately in yellow with the reason why `clean` keeps them, and asks the same question. It also works without the current image.
 Afterwards `open` asks for `clonejail update` first, and a new session builds the image. Both need your consent to the license again.
 Saved code stays. An image that a container uses or that has a second tag stays too, and the line `Kept` says why.
+The current image also stays while a session is active, even if its VM uses another image. Close the session and repeat the command.
 
 An older version that is still installed needs its image again. Its saved sessions stay, but `open` asks for `clonejail update` first.
 
