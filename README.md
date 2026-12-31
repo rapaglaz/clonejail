@@ -21,12 +21,12 @@ mise use -g github:rapaglaz/clonejail
 Or download the program of the latest [release](https://github.com/rapaglaz/clonejail/releases):
 
 ```sh
-mkdir -p ~/.local/bin
-curl -fL -o ~/.local/bin/clonejail.new https://github.com/rapaglaz/clonejail/releases/latest/download/clonejail
-chmod +x ~/.local/bin/clonejail.new
-mv -f ~/.local/bin/clonejail.new ~/.local/bin/clonejail
+rm -f ~/.local/bin/clonejail
+curl -fL --create-dirs -o ~/.local/bin/clonejail https://github.com/rapaglaz/clonejail/releases/latest/download/clonejail
+chmod +x ~/.local/bin/clonejail
 ```
 
+The first line is for an update. If a session still runs and its file is overwritten, macOS stops each new start of clonejail with `Killed: 9`.
 Do not download it with a browser. macOS can block it then, because it is not notarized by Apple.
 With the [GitHub CLI](https://cli.github.com) you can check that the file comes from the release:
 
