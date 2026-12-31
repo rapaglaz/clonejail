@@ -16,6 +16,7 @@ import (
 const (
 	red, yellow, green = "\x1b[31m", "\x1b[33m", "\x1b[32m"
 	cyan, bold, dim    = "\x1b[36m", "\x1b[1m", "\x1b[2m"
+	white              = "\x1b[97m" // the bright one, because the normal white is grey in many terminals
 	reset              = "\x1b[0m"
 
 	lineLimit = 1000
@@ -110,7 +111,7 @@ func (o *screen) table(title string, head []string, rows [][]cell) string {
 		}
 	}
 	var text strings.Builder
-	text.WriteString(o.paint(bold, fmt.Sprintf("%s (%d)", title, len(rows))) + "\n")
+	text.WriteString(o.paint(bold+yellow, fmt.Sprintf("%s (%d)", title, len(rows))) + "\n")
 	for _, line := range lines {
 		for i, c := range line {
 			text.WriteString("  ")

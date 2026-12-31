@@ -124,14 +124,14 @@ func (s session) describe(ctx context.Context, images []imageRow) string {
 		if size := image.size(); size > 0 {
 			packed = readable(size)
 		}
-		rows = append(rows, []cell{{"", shortName(image.Configuration.Name)}, {"", date.Local().Format("2006-01-02 15:04")}, {dim, packed}})
+		rows = append(rows, []cell{{cyan, shortName(image.Configuration.Name)}, {"", date.Local().Format("2006-01-02 15:04")}, {"", packed}})
 	}
 	// Images can share layers, so a sum of the packed sizes would promise too much space.
 	note := ""
 	if space, err := s.imageSpace(ctx); err != nil {
 		note = s.out.paint(yellow, fmt.Sprintf("Cannot check the space of the images: %v", err))
 	} else {
-		note = s.out.paint(dim, fmt.Sprintf("All images of Apple container use %s, unpacked copies included.", readable(space)))
+		note = fmt.Sprintf("All images of Apple container use %s, unpacked copies included.", s.out.paint(bold+white, readable(space)))
 	}
 	return s.out.table("Old images", []string{"NAME", "BUILT", "PACKED"}, rows) + "\n  " + note + "\n"
 }
