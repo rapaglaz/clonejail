@@ -1138,7 +1138,7 @@ func TestClean(t *testing.T) {
 		t.Fatal(status, out)
 	} else {
 		for _, line := range strings.Split(out, "\n") {
-			if strings.Contains(line, "keep the code") != strings.HasPrefix(line, left.title()+"  ") {
+			if strings.Contains(line, "the code is kept") != strings.HasPrefix(line, "  "+left.title()+"  ") {
 				t.Errorf("wrong announcement: %q", line)
 			}
 		}
@@ -1190,6 +1190,7 @@ func (f fixture) use(s session, role, image string) { write(f.dir+"/image-of-"+s
 
 func TestCleanImages(t *testing.T) {
 	t.Setenv("TZ", "Asia/Tokyo") // the program shows the local time, 9 hours after UTC
+	t.Setenv("NO_COLOR", "1")
 	f := setup(t, "")
 	f.image(oldTag, oldDate)
 	f.image(olderTag, "2026-01-01T00:00:00Z")
@@ -1207,11 +1208,14 @@ func TestCleanImages(t *testing.T) {
 	}
 	list, result, _ := strings.Cut(out, "[y/N]")
 	for tag, date := range map[string]string{oldTag: "2026-01-02 09:00", olderTag: "2026-01-01 09:00"} {
-		if !strings.Contains(list, tag+"  old image, built "+date+", 687 MB packed\r\n") || !strings.Contains(result, "Removed "+tag) {
+		if !strings.Contains(list, "\n  "+tag+"  "+date+"  687 MB\r\n") || !strings.Contains(result, "Removed "+tag) {
 			t.Errorf("%s not announced or not reported: %s", tag, out)
 		}
 	}
-	if !strings.Contains(list, "\nAll images of Apple container use 28.6 GB, unpacked copies included.\r\n") {
+	if strings.Index(list, olderTag) > strings.Index(list, oldTag) {
+		t.Error("the oldest image is not the first one:", out)
+	}
+	if !strings.Contains(list, "\n  All images of Apple container use 28.6 GB, unpacked copies included.\r\n") {
 		t.Error("no space above the question:", out)
 	}
 	if strings.Contains(out, "may not be free") {
@@ -1228,7 +1232,7 @@ func TestCleanImages(t *testing.T) {
 	// The sizes only inform, so without them the images can still be deleted.
 	for fault, want := range map[string]string{
 		"df-fail": "Cannot check the space of the images: exit status 1", "df-empty": "Cannot check the space of the images: no size",
-		"images-no-size": "old image, built 2026-01-02 09:00\r\n",
+		"images-no-size": "  2026-01-02 09:00  unknown\r\n",
 	} {
 		t.Run(fault, func(t *testing.T) {
 			f := setup(t, fault)
@@ -1566,7 +1570,7 @@ func TestCleanupWithoutScreen(t *testing.T) {
 func TestListNotShown(t *testing.T) {
 	const none = 99
 	for _, command := range []string{"purge", "clean"} {
-		for _, failAt := range []int{1, 2, 3, none} { // a session, a session or an image, the question
+		for _, failAt := range []int{1, 2, none} { // the list, the question
 			f := setup(t, "")
 			var all []session
 			if command == "purge" {
@@ -1597,8 +1601,8 @@ func TestListNotShown(t *testing.T) {
 			}
 			cancel()
 			<-done
-			// The third write is the question, which counts as no.
-			if (err != nil) != (failAt < 3) {
+			// The second write is the question, which counts as no.
+			if (err != nil) != (failAt < 2) {
 				t.Errorf("%s, write %d fails: %v", command, failAt, err)
 			}
 			for _, one := range all {
@@ -1844,6 +1848,67 @@ func TestMessages(t *testing.T) {
 			t.Errorf("want two ^C and the result in a line of its own: %q", text)
 		}
 	})
+}
+
+// It checks the lists above the questions, and that NO_COLOR gives the same text without colours.
+func TestRemovalList(t *testing.T) {
+	const (
+		incompleteRow  = "  HALF  {yellow}incomplete{reset}   https://example.com/o/half         {red}everything{reset}\n"
+		interruptedRow = "  LEFT  {yellow}interrupted{reset}  https://example.com/o/left-longer  "
+		sessions       = "{bold}Sessions (2){reset}\n  {dim}NAME{reset}NAMEPAD  {dim}STATE{reset}        {dim}URL{reset}                                {dim}REMOVES{reset}\n"
+		images         = "{bold}Old images (1){reset}\n  {dim}NAME{reset}                    {dim}BUILT{reset}             {dim}PACKED{reset}\n" +
+			"  " + oldTag + "  2026-01-02 09:00  {dim}687 MB{reset}\n\n" +
+			"  {dim}All images of Apple container use 28.6 GB, unpacked copies included.{reset}\n\n"
+	)
+	for _, test := range []struct {
+		name, noColor, command string
+		sessions, image        bool
+		want                   string
+	}{
+		{"clean", "", "clean", true, true, sessions + "ROWS" + "\n" + images +
+			"{bold}Remove 1 old image and the leftovers of 2 sessions? Saved code is kept. [y/N] {reset}"},
+		{"NO_COLOR", "1", "clean", true, true, sessions + "ROWS" + "\n" + images +
+			"{bold}Remove 1 old image and the leftovers of 2 sessions? Saved code is kept. [y/N] {reset}"},
+		{"only sessions", "", "clean", true, false, sessions + "ROWS" + "\n" +
+			"{bold}Remove the leftovers of 2 sessions? Saved code is kept. [y/N] {reset}"},
+		{"only images", "", "clean", false, true, images + "{bold}Remove 1 old image? Saved code is kept. [y/N] {reset}"},
+		{"purge", "", "purge --all", true, false, sessions + "ROWS" + "\n" +
+			"{bold}Delete all listed sessions (2) with their code? [y/N] {reset}"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := setup(t, "")
+			t.Setenv("TZ", "Asia/Tokyo")
+			t.Setenv("NO_COLOR", test.noColor)
+			var rows, half, left, pad string
+			if test.sessions {
+				a := f.seed(t, "https://example.com/o/half", "C", "work").title()
+				b := f.seed(t, "https://example.com/o/left-longer", "R", "work", "vm").title()
+				width := max(len(a), len(b))
+				half, left = a+strings.Repeat(" ", width-len(a)), b+strings.Repeat(" ", width-len(b))
+				pad = strings.Repeat(" ", width-len("NAME"))
+				removes := "VM, the code is kept\n"
+				if test.command != "clean" {
+					removes = "{red}everything{reset}\n"
+				}
+				rows = incompleteRow + interruptedRow + removes
+			}
+			if test.image {
+				f.image(oldTag, oldDate)
+			}
+			colours := []string{"{bold}", bold, "{dim}", dim, "{red}", red, "{yellow}", yellow, "{reset}", reset}
+			if test.noColor != "" {
+				for i := 1; i < len(colours); i += 2 {
+					colours[i] = ""
+				}
+			}
+			want := strings.NewReplacer("ROWS", rows, "NAMEPAD", pad).Replace(test.want)
+			want = strings.NewReplacer(append(colours, "HALF", half, "LEFT", left)...).Replace(want)
+			status, out := f.answer(t, "n\n", strings.Fields(test.command)...)
+			if out = strings.ReplaceAll(out, "\r\n", "\n"); status != 0 || !strings.HasPrefix(out, want) {
+				t.Errorf("status %d\nwant %q\ngot  %q", status, want, out)
+			}
+		})
+	}
 }
 
 func TestLogOfSession(t *testing.T) {
