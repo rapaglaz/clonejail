@@ -164,14 +164,19 @@ func (s session) ensureService(ctx context.Context) error {
 
 // hasImage reads a list, because "image inspect" gives the same status for a missing image and for other errors.
 func (s session) hasImage(ctx context.Context) (bool, error) {
+	tags, err := s.imageTags(ctx)
+	return slices.Contains(tags, imageTag()), err
+}
+
+func (s session) imageTags(ctx context.Context) ([]string, error) {
 	var list strings.Builder
 	if err := s.container(ctx, short, &list, "image", "list", "--quiet"); err != nil {
 		if ctx.Err() != nil {
 			err = context.Cause(ctx)
 		}
-		return false, fmt.Errorf("cannot check the image: %w", err)
+		return nil, fmt.Errorf("cannot check the image: %w", err)
 	}
-	return slices.Contains(strings.Fields(list.String()), imageTag()), nil
+	return strings.Fields(list.String()), nil
 }
 
 const licenseNotice = `

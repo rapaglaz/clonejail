@@ -31,7 +31,7 @@ _clonejail_commands() {
   if (( ! used )); then
     commands+=(
       'list:Show all sessions'
-      'clean:Remove leftovers, keep saved code'
+      'clean:Remove leftovers and old images, keep saved code'
       'purge:Delete one session or all of them with the code'
       'update:Build the image again'
       'doctor:Check the setup, change nothing'

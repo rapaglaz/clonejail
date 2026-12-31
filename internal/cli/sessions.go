@@ -385,7 +385,7 @@ func (s session) reopen(stop stops, name, port string) error {
 	return e.edit(stop)
 }
 
-// clean never deletes saved code.
+// clean never deletes saved code. When the images are unclear, it still removes the leftovers of sessions.
 func (s session) clean(stop stops) error {
 	if err := s.ensureService(stop.first); err != nil {
 		return err
@@ -400,11 +400,24 @@ func (s session) clean(stop stops) error {
 			selected = append(selected, e)
 		}
 	}
-	if len(selected) == 0 {
-		s.out.done("Nothing to clean")
-		return nil
+	images, err := s.oldImages(stop.first)
+	if stop.first.Err() != nil {
+		return context.Cause(stop.first)
 	}
-	return s.removeAll(stop, selected, false, "Remove these leftovers? Saved code is kept. [y/N] ")
+	if err != nil {
+		err = fmt.Errorf("old images were not checked, no image was deleted: %w", err)
+	}
+	if len(selected)+len(images) == 0 {
+		if err == nil {
+			s.out.done("Nothing to clean")
+		}
+		return err
+	}
+	if err != nil {
+		s.out.warn("%v", err)
+		err = errors.New("no image was deleted, the reason is above the question")
+	}
+	return s.removeAll(stop, selected, images, false, "Remove these leftovers? Saved code is kept. [y/N] ", err)
 }
 
 // purge deletes saved code too, of one session or of all.
@@ -420,7 +433,7 @@ func (s session) purge(stop stops, name string) error {
 		if e.status == active || e.status == unknown {
 			return e.refuse()
 		}
-		return s.removeAll(stop, []entry{e}, true, "Delete this session with its code? [y/N] ")
+		return s.removeAll(stop, []entry{e}, nil, true, "Delete this session with its code? [y/N] ", nil)
 	}
 	entries, err := s.entries(stop.first)
 	if err != nil {
@@ -438,16 +451,24 @@ func (s session) purge(stop stops, name string) error {
 		s.out.done("Nothing to purge")
 		return nil
 	}
-	return s.removeAll(stop, selected, true, fmt.Sprintf("Delete all listed sessions (%d) with their code? [y/N] ", len(selected)))
+	return s.removeAll(stop, selected, nil, true, fmt.Sprintf("Delete all listed sessions (%d) with their code? [y/N] ", len(selected)), nil)
 }
 
-func (s session) removeAll(stop stops, selected []entry, code bool, question string) error {
+// removeAll gets in failed a problem from before the question. It counts only after y, because the answer no is no error.
+func (s session) removeAll(stop stops, selected []entry, images []imageRow, code bool, question string, failed error) error {
 	for _, e := range selected {
 		what := "delete everything"
 		if !code && e.status == interrupted {
 			what = "delete the VM, keep the code"
 		}
 		if _, err := fmt.Fprintf(s.out, "%s  %s  %s  %s\n", e.name, e.status, e.url, what); err != nil {
+			return fmt.Errorf("the list cannot be shown, nothing removed: %w", err)
+		}
+	}
+	for _, image := range images {
+		// The date can warn about an image that another version still needs.
+		date, _ := image.built()
+		if _, err := fmt.Fprintf(s.out, "%s  old image, built %s  delete it\n", shortName(image.Configuration.Name), date.Local().Format("2006-01-02 15:04")); err != nil {
 			return fmt.Errorf("the list cannot be shown, nothing removed: %w", err)
 		}
 	}
@@ -458,7 +479,6 @@ func (s session) removeAll(stop stops, selected []entry, code bool, question str
 		fmt.Fprintln(s.out, "Nothing removed.")
 		return context.Cause(stop.first) // nil after an answer
 	}
-	var failed error
 	for _, e := range selected {
 		if stop.first.Err() != nil {
 			return errors.Join(failed, context.Cause(stop.first))
@@ -468,6 +488,24 @@ func (s session) removeAll(stop stops, selected []entry, code bool, question str
 			continue
 		}
 		s.out.result("Removed %s", e.name)
+	}
+	for i, image := range images {
+		if stop.first.Err() != nil {
+			return errors.Join(failed, context.Cause(stop.first))
+		}
+		name := image.Configuration.Name
+		removed, err := s.removeImage(image)
+		if errors.Is(err, errUndecided) { // the others would wait for the same reason
+			for _, next := range images[i+1:] {
+				name += ", " + shortName(next.Configuration.Name)
+			}
+			return errors.Join(failed, fmt.Errorf("%s: %w", shortName(name), err))
+		}
+		if err != nil {
+			failed = errors.Join(failed, fmt.Errorf("%s: %w", shortName(name), err))
+		} else if removed {
+			s.out.result("Removed %s", shortName(name))
+		}
 	}
 	return failed
 }

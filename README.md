@@ -91,7 +91,7 @@ Open the printed application link in the same private window. The printed link o
 | `clonejail <url> [--port N] [--browser NAME] [--no-install]` | Download a repository, a pull or merge request into a new session, for example `hello-world-k3fq` or `hello-world-pr-42-k3fq` |
 | `clonejail open <name> [--port N] [--browser NAME]` | Open the saved code in a new VM. `reopen` is the same command |
 | `clonejail list` | Show the name, state, port and URL of all sessions. `ls` is the same command |
-| `clonejail clean` | Show leftovers, ask once and remove them. Saved code is kept |
+| `clonejail clean` | Show leftovers and old images, ask once and remove them. Saved code is kept |
 | `clonejail purge <name>` | Delete a session that is not in use, with its code, after a question |
 | `clonejail purge --all` | Show all sessions, ask once and delete them with their code. Sessions in use or in an unknown state are skipped |
 | `clonejail update` | Build the image again without a cache. Saved sessions use it from the next `open` |

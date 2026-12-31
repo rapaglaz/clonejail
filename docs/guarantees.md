@@ -69,7 +69,20 @@ of the installed Apple container and the local image. CI runs only the first gro
 | Session starts or changes while `clean` or `purge` asks | Not touched | `TestCleanDecidesAgain` |
 | Session is opened and saved again while `purge` asks | Not deleted, although the state is the same as before | `TestPurgeAfterUse`, `TestPurgeAll` |
 | `clean` and saved code | Never deleted. `clean <name>` is refused and names `purge` | `TestClean`, `TestWrongArguments` |
-| The list of sessions above the question cannot be shown | Nothing is deleted, also after the answer `y` | `TestListNotShown` |
+| Old images of clonejail fill the disk | `clean` lists them above its question with the local date of their build, deletes them only after `y` and prints each removed tag | `TestCleanImages` |
+| The current image, one that was built later, one without a date or an image of another program | `clean` never deletes it. Without the current image it deletes none | `TestCleanKeepsImages` |
+| `update` builds the current image again, and another version has an image from before | This image is old too, also when that version is newer. `clean` lists it with its date and deletes it only after `y` | `TestCleanKeepsImages`, `TestCleanImages` |
+| A container uses an old image, also a stopped container or under another name | The image stays | `TestCleanKeepsImages`, `TestAppleSession` |
+| An old image has a second tag | Both stay, because Apple container could delete the wrong one | `TestCleanKeepsImages` |
+| The list of images fails, is incomplete or misses an existing image of clonejail, for example one that cannot be read, or the current image has no date | `clean` deletes no image and never says "Nothing to clean". It shows the reason above the question and still removes the leftovers of sessions | `TestCleanImagesUnknown` |
+| There are old images, but the list of containers is incomplete, or an active session has no VM, for example at the question about the code | `clean` deletes no image and says why. It still removes the leftovers of sessions | `TestCleanImagesUnknown`, `TestCleanDuringQuestion` |
+| There is no old image, and an active session has no VM | "Nothing to clean", status 0 | `TestCleanDuringQuestion` |
+| A container or a session starts, or an old image is built again, while `clean` asks | The image stays, and an error names it. A reason that stops all images appears once | `TestCleanImagesAgain`, `TestCleanImagesOneReason` |
+| An old image disappears while `clean` runs | No error | `TestCleanImagesAgain` |
+| A deleted image is still in the short list, but not in the one with details | An error. It is not reported as removed | `TestCleanImagesAgain` |
+| An old image is gone, but its deletion reports an error | A warning that its space may not be free, status 0 | `TestCleanImagesAgain` |
+| An old image remains after its deletion, or a new list cannot confirm the deletion | An error, for a remaining image with the command for the removal. It is not reported as removed, and the other images are still deleted | `TestCleanImages`, `TestCleanImagesAgain` |
+| The list of sessions or images above the question cannot be shown | Nothing is deleted, also after the answer `y` | `TestListNotShown` |
 | `purge --all` with sessions in use or in an unknown state | Skip and name them, delete the others after one question | `TestPurgeAll`, `TestUnknownState` |
 | `open` or `purge <name>` of an active session, a name with more than one match | Refuse | `TestOpen`, `TestPick` |
 | `open` without the image or the volume | Refuse, download and create nothing | `TestOpenFailures` |
@@ -79,7 +92,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 | `doctor` without the command, service or image | A hint, status 1 and no command that changes something | `TestDoctor` |
 | VM output with control characters, an imitated question, the complete token in a line or an endless line | Filter, prefix, token replaced, limit, no wrapping in the terminal | `TestVMLog`, `TestScreen`, `TestLogOfSession` |
 | The terminal is stopped, for example with Ctrl+S | The log waits in a file of the VM, so the editor continues | `TestAppleSession` |
-| A command ends successfully while the terminal is stopped, for example the download or the probe | Its result counts, also when the terminal continues after the limit of the command. The output waits and appears completely | `TestEndInStoppedTerminal` |
+| A command ends successfully while the terminal is stopped, for example the download or the probe | Its result counts, also when the terminal continues after the limit of the command. The output waits and appears completely | `TestEndInStoppedTerminal`, `TestCleanImageMessages` |
 | The download fails while the terminal is stopped | The reason appears when the terminal continues, before the result, but not after the limit of the download | `TestFailureInStoppedTerminal` |
 | The probe fails while the terminal is stopped | Remove the VM at the latest at the limit of the probe, one minute, also when the terminal does not continue | `TestFailedProbeInStoppedTerminal` |
 | A process that a command leaves in the background keeps its output open or writes to it | The result counts after at most one second of waiting, with the whole output of the command | `TestHelperProcess` |
@@ -134,12 +147,17 @@ In a VM without a network, the branch must be at the known commit and must diffe
 is open, and the test asks the server for its commit, because its author can still push. If it is closed, the test needs
 another one, because GitLab deletes the ref after 14 days.
 
+`TestAppleImage` reads the real list of images, which must have the date of the build, and gives the current image a second tag. This tag must not be old. Its deletion must leave
+the current image, and a second deletion must be no error. The test never runs `clean`, because that would delete the old images of the owner.
+
 `TestAppleDefaultBrowser` asks the real macOS for the default browser and expects the name of an application. It starts no VM.
 
-`TestAppleSession` clones `octocat/Hello-World` over HTTPS. Only the browser launcher is replaced. Each step is a separate
+`TestAppleSession` clones `octocat/Hello-World` over HTTPS. Only the browser launcher and the list of images for `clean` are replaced. Each step is a separate
 process in a terminal. The test checks the probe, the editor response, the application port and a connection attempt
 from the VM. It writes one file to `/work` and one to the home directory, then answers the question after Ctrl+C with Enter.
-Before that it closes `/work` and `/work/repo` for everybody, and `open` must still work. After everything in `/tmp` was deleted, the
+Before that it closes `/work` and `/work/repo` for everybody, and `open` must still work.
+While the VM runs, the list of containers must name its image like the list of images does. The step `clean` sees only the current image, so that
+the old ones of the owner stay. After everything in `/tmp` was deleted, the
 editor must accept new connections. A second start of the editor whose files cannot be copied must leave the reason in its log.
 As `node`, it looks for writable files and directories: only `/work`, `/tmp`, the home directory, `/dev/shm` and `/dev/mqueue`
 are allowed, and the first four must have their own size limit. Small writes to other places of the root disk must fail, and so must
