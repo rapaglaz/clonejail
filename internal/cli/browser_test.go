@@ -357,4 +357,7 @@ func TestBrowserNames(t *testing.T) {
 	if got := strings.Join(words, " "); got != browserNames() {
 		t.Errorf("the help offers %q, want %q", got, browserNames())
 	}
+	if list := "    " + strings.Join(words[:len(words)-1], ", ") + " or " + words[len(words)-1] + ","; !strings.Contains(helps["open"], list) {
+		t.Errorf("the help of open does not offer %q", list)
+	}
 }
