@@ -129,16 +129,18 @@ Read [all known limits](docs/security.md#known-limits) before use.
 
 ## Uninstall
 
-Delete the code of all sessions first. The command asks once and skips sessions in use or in an unknown state,
-so check that the list is empty:
+Delete the code of all sessions first, then the old images. Both commands ask once. `purge` skips sessions in use or in an unknown state,
+so check that the list of sessions is empty:
 
 ```sh
 clonejail purge --all
+clonejail clean
 clonejail list
 container image list
 ```
 
-Only when no session is left, delete the image with the tag from the list, then the program, the completions and the state files:
+`clean` keeps the current image and images that were built later. Only when no session is left, delete each remaining image of clonejail
+with its tag from the list, then the program, the completions and the state files:
 
 ```sh
 container image delete clonejail:TAG
@@ -148,6 +150,8 @@ rm -f ~/.local/share/zsh/site-functions/_clonejail ~/.local/share/fish/vendor_co
 rm -f ~/.config/fish/completions/clonejail.fish
 rm -rf ~/.local/state/clonejail
 ```
+
+The build also leaves its base image `node` in the list. Delete it too if no other program uses it.
 
 After an installation with mise, use `mise unuse -g github:rapaglaz/clonejail` to delete the program.
 If you added a line for the completions to the configuration of your shell, remove it too.
