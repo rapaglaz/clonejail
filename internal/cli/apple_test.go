@@ -5,6 +5,8 @@ package cli
 import (
 	"context"
 	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -566,7 +568,54 @@ func TestAppleDefaultBrowser(t *testing.T) {
 	t.Log("default browser of macOS:", app)
 }
 
-// Only the browser launcher is replaced. Each step is a process of its own in a terminal with real keys.
+// It never runs clean, because that would delete the old images of the owner.
+func TestAppleImage(t *testing.T) {
+	s := appleSession(t)
+	current := repository + imageTag()
+	before, err := s.images(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	built := before[current].Configuration
+	if _, ok := before[current].built(); !ok || built.Descriptor.Annotations[builtAs] != current {
+		t.Fatalf("the list has no date or no name of the build: %+v", built)
+	}
+	random := make([]byte, 6)
+	rand.Read(random)
+	tag := "clonejail:" + hex.EncodeToString(random)
+	remove := func() error {
+		return s.container(context.Background(), time.Minute, io.Discard, "image", "delete", "--force", tag)
+	}
+	t.Cleanup(func() {
+		if err := remove(); err != nil {
+			t.Error(err)
+		}
+	})
+	s.must(t, "image", "tag", imageTag(), tag)
+	tagged, err := s.images(t.Context())
+	if err != nil || tagged[repository+tag].Configuration.Descriptor.Annotations[builtAs] != current {
+		t.Fatalf("the second tag is missing or has another name of the build: %v", err)
+	}
+	old, err := s.oldImages(t.Context())
+	if err != nil || slices.ContainsFunc(old, before[current].same) || slices.ContainsFunc(old, tagged[repository+tag].same) {
+		t.Fatalf("old images %v: %v", old, err)
+	}
+	if removed, err := s.removeImage(tagged[repository+tag]); removed || err == nil {
+		t.Fatal("an image that is not old was accepted for deletion")
+	}
+	// The second time stands for another clean that was faster.
+	for range 2 {
+		if err := remove(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	after, err := s.images(t.Context())
+	if _, remains := after[repository+tag]; err != nil || remains || after[current].Configuration.Descriptor.Digest != built.Descriptor.Digest {
+		t.Fatalf("wrong images after the deletion of %s: %v", tag, err)
+	}
+}
+
+// Only the browser launcher and the list of images for clean are replaced. Each step is a process of its own in a terminal with real keys.
 func TestAppleSession(t *testing.T) {
 	if step := os.Getenv("CJ_APPLE_STEP"); step != "" {
 		s := session{owner: os.Getenv("CJ_APPLE_OWNER"), url: "https://github.com/octocat/Hello-World", port: os.Getenv("CJ_APPLE_PORT"),
@@ -587,6 +636,34 @@ func TestAppleSession(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "open"), []byte("#!/bin/sh\ntouch \"$CJ_OPENED\"\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
+	images, err := s.images(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The step "clean" answers y, and the old images of the owner must survive that.
+	real, err := exec.LookPath("container")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hidden := `#!/bin/bash
+case "$*" in
+"image list --format json") touch "$CJ_HIDDEN" && echo "$CJ_IMAGES" && exit ;;
+"image list --quiet") "$CJ_CONTAINER" image list --quiet | grep -Fx "$CJ_TAG"; exit "${PIPESTATUS[0]}" ;;
+"image delete"* | "image prune"* | "image rm"*) echo "refused: $*" >&2 && exit 1 ;;
+esac
+exec -a container "$CJ_CONTAINER" "$@"
+`
+	if err := os.WriteFile(filepath.Join(dir, "container"), []byte(hidden), 0700); err != nil {
+		t.Fatal(err)
+	}
+	only, err := json.Marshal([]imageRow{images[repository+imageTag()]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CJ_IMAGES", string(only))
+	t.Setenv("CJ_CONTAINER", real)
+	t.Setenv("CJ_TAG", imageTag())
+	t.Setenv("CJ_HIDDEN", dir+"/hidden")
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
 	t.Setenv("CJ_OPENED", dir+"/opened")
 	t.Setenv("CJ_APPLE_OWNER", s.owner)
@@ -682,6 +759,13 @@ grep -q '^cp: .*\.bashrc' /tmp/home/.clonejail.log`
 		}
 	}
 	status(active)
+	containers, err := s.resources(t.Context(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if used, built := containers[vm].Configuration.Image, images[repository+imageTag()].Configuration; used.Reference != built.Name || used.Descriptor.Digest != built.Descriptor.Digest {
+		t.Fatalf("the VM uses the image %+v, but the list has %+v", used, built)
+	}
 	// No sync here: the orderly stop has to save the last write.
 	// The volume keeps the modes. Then nobody can enter the directories, but the session must open again.
 	s.must(t, "exec", "--user", "node", vm, "sh", "-ec", "touch /home/node/temporary; echo mine >/work/repo/change; chmod 000 /work/repo; chmod 000 /work")
@@ -706,6 +790,9 @@ grep -q '^cp: .*\.bashrc' /tmp/home/.clonejail.log`
 	status(interrupted)
 	finish(step("clean"), "y\n")
 	status(saved)
+	if _, err := os.Stat(dir + "/hidden"); err != nil {
+		t.Fatal("clean did not ask for the images: ", err)
+	}
 	// The command that shows the log can survive kill -9, but not the removal of the VM.
 	for deadline := time.Now().Add(10 * time.Second); exec.Command("/usr/bin/pgrep", "-f", command).Run() == nil; time.Sleep(100 * time.Millisecond) {
 		if time.Now().After(deadline) {

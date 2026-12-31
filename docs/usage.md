@@ -161,6 +161,29 @@ container volume list --format json
 The state files are in `~/.local/state/clonejail/sessions`. Do not edit or delete them, because a session without
 its file is `unknown`.
 
+### Old images
+
+A new version of clonejail can need a new image. `clonejail clean` shows the old ones together with the other leftovers and deletes them after
+the same question. An image is old when it was built before the image of the clonejail that you run, and no container uses it. So these images stay:
+
+- the current image, because a new build needs your consent to the license again
+- an image that was built later, for example by a version in another directory
+- an image with a second tag, or with a tag that clonejail did not create
+
+The list shows when each old image was built. `clonejail update` builds the current image again, so after it the image of another version is
+old too, even if that version is newer. Look at the dates before you answer `y`. Without its image, the other version needs a new build and
+your consent to the license again.
+
+After `clonejail update` the replaced image has no tag, so `clean` does not show it. Apple container frees its space with the next deletion of an image.
+Without the current image nothing is old. Build it first with `clonejail update`.
+When there are old images and an active session has no VM, `clean` deletes no image and says so. The session starts, or it waits for an answer
+to the question about the code. `clean` also deletes no image when a list of Apple container fails, or when Apple container uses
+another default registry than `docker.io`. An image of clonejail that cannot be read stops it too, until you delete that image with
+`container image delete clonejail:<tag>`.
+The image of a VM that `clean` has just removed is deleted by the next `clean`.
+
+An older version that is still installed needs its image again. Its saved sessions stay, but `open` asks for `clonejail update` first.
+
 ## Download without a connection
 
 A VPN on the Mac can turn off the forwarding of IPv4. Then the download VM cannot reach servers like github.com, and the download

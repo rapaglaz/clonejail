@@ -63,6 +63,34 @@ func write(path, text string) {
 	}
 }
 
+// fakeImage is a file images/<name> of the fake. A container of the fake uses the current image, or the one in image-of-<container>.
+// Built is the date of the build. Layer is the date of the last layer, which is older when all layers come from the cache.
+type fakeImage struct{ Name, Digest, Built, Annotation, Layer string }
+
+const fakeRepository = "docker.io/library/"
+
+func fakeImages() []fakeImage {
+	images := []fakeImage{{fakeRepository + "node:26-trixie-slim", "sha256:node", "", "", "2026-01-01T00:00:00Z"}}
+	name, date := fakeRepository+imageTag(), "2026-01-10T00:00:00Z"
+	switch os.Getenv("CJ_FAULT") {
+	case "absent", "images-current-unreadable": // the short list still has the second one
+	case "images-current-date":
+		images = append(images, fakeImage{name, "sha256:current", "", name, date})
+	case "images-date":
+		images = append(images, fakeImage{name, "sha256:current", "yesterday", name, date})
+	default:
+		images = append(images, fakeImage{name, "sha256:current", date, name, date})
+	}
+	files, _ := os.ReadDir("images")
+	for _, file := range files {
+		var one fakeImage
+		if json.Unmarshal([]byte(read(filepath.Join("images", file.Name()))), &one) == nil {
+			images = append(images, one)
+		}
+	}
+	return images
+}
+
 // Resources of the fake are files: containers/<name> and volumes/<name> with the labels as JSON.
 func fakePath(id string) string {
 	if strings.HasSuffix(id, "-work") {
@@ -197,6 +225,78 @@ func fake(dir string, args []string) int {
 		if fault != "absent" {
 			fmt.Println(imageTag())
 		}
+		files, _ := os.ReadDir("images")
+		for _, file := range files {
+			var one fakeImage
+			if json.Unmarshal([]byte(read(filepath.Join("images", file.Name()))), &one) == nil {
+				fmt.Println(strings.TrimPrefix(one.Name, fakeRepository))
+			}
+		}
+	case call == "image list --format json":
+		pause("images")
+		rows := []any{}
+		for _, one := range fakeImages() {
+			// Like Apple container, only the short list has an image that cannot be read.
+			unreadable := fault == "images-old-unreadable" || fault == "images-unreadable-later" && strings.Contains(read("calls"), "image delete ")
+			if unreadable && strings.HasSuffix(one.Name, oldTag) {
+				continue
+			}
+			annotations := map[string]string{}
+			if one.Annotation != "" {
+				annotations["com.apple.containerization.image.name"] = one.Annotation
+			}
+			if one.Built != "" {
+				annotations["org.opencontainers.image.created"] = one.Built
+			}
+			descriptor := map[string]any{"digest": one.Digest, "annotations": annotations}
+			rows = append(rows, map[string]any{"id": one.Digest, "configuration": map[string]any{"name": one.Name, "creationDate": one.Layer, "descriptor": descriptor}})
+		}
+		if read("images-fail") != "" { // from now on, also for a program that already runs
+			return 1
+		}
+		if fault == "images-null-later" && strings.Contains(read("calls"), "image delete ") {
+			fmt.Println("null")
+			return 0
+		}
+		switch fault {
+		case "images-fail":
+			return 1
+		case "images-null":
+			fmt.Println("null")
+			return 0
+		case "images-duplicate":
+			rows = append(rows, rows[0])
+		case "images-type": // the annotations could name a second tag
+			rows = append(rows, map[string]any{"configuration": map[string]any{"name": "x", "descriptor": map[string]any{"digest": "x", "annotations": "none"}}})
+		case "images-incomplete":
+			rows = append(rows, map[string]any{"id": "x"})
+		}
+		json.NewEncoder(os.Stdout).Encode(rows)
+	case strings.HasPrefix(call, "image delete --force ") && len(args) == 4:
+		if last == fakeRepository+imageTag() || !strings.HasPrefix(last, fakeRepository+"clonejail:") {
+			write("unexpected", call)
+			return 1
+		}
+		if fault == "image-message" {
+			fmt.Fprintln(os.Stderr, "Reclaimed 1.6 GB in disk space")
+		}
+		if fault == "keep-image" || fault == "images-unreadable-later" {
+			return 1
+		}
+		// Apple container looks for the annotation first, and only then for the name.
+		names := []string{}
+		for _, one := range fakeImages() {
+			if one.Annotation == last {
+				names = append(names, one.Name)
+			}
+		}
+		if len(names) == 0 || slices.Contains(names, last) {
+			names = []string{last}
+		}
+		os.Remove("images/" + filepath.Base(names[0]))
+		if fault == "image-vanishes" {
+			return 1
+		}
 	case args[0] == "build":
 		for _, file := range []string{"Dockerfile", "guard.sh", "fetch.sh", "limit.sh", "start.sh", "bridge.js", "probe.js"} {
 			if read(filepath.Join(last, file)) == "" {
@@ -299,13 +399,14 @@ func fake(dir string, args []string) int {
 		if args[0] == "volume" {
 			kind = "volumes"
 		}
-		rows := []any{map[string]any{"id": "unrelated", "configuration": map[string]any{"labels": map[string]string{}}}}
+		foreign := map[string]any{"reference": "docker.io/library/other:1", "descriptor": map[string]any{"digest": "sha256:other"}}
+		rows := []any{map[string]any{"id": "unrelated", "configuration": map[string]any{"labels": map[string]string{}, "image": foreign}}}
 		state := map[string]string{"builder": "running", "builder-stopped": "stopped", "hang-build": "stopped", "hang-build-start": "stopped", "stopped-build": "stopped", "stopped-build-start": "stopped"}[fault]
 		if read("builder-runs") != "" {
 			state = "running"
 		}
 		if state != "" && kind == "containers" {
-			rows = append(rows, map[string]any{"id": "buildkit", "configuration": map[string]any{"labels": map[string]string{}}, "status": map[string]any{"state": state}})
+			rows = append(rows, map[string]any{"id": "buildkit", "configuration": map[string]any{"labels": map[string]string{}, "image": foreign}, "status": map[string]any{"state": state}})
 		}
 		files, _ := os.ReadDir(kind)
 		for _, file := range files {
@@ -315,6 +416,13 @@ func fake(dir string, args []string) int {
 			}
 			row := map[string]any{"id": file.Name(), "configuration": map[string]any{"labels": labels}}
 			if kind == "containers" {
+				used := fakeRepository + imageTag() + " sha256:current"
+				if other := read("image-of-" + file.Name()); other != "" {
+					used = other
+				}
+				if name, digest, ok := strings.Cut(used, " "); ok {
+					row["configuration"].(map[string]any)["image"] = map[string]any{"reference": name, "descriptor": map[string]any{"digest": digest}}
+				}
 				state := "running"
 				if read("stopped") != "" {
 					state = "stopped"
@@ -415,7 +523,7 @@ func setup(t *testing.T, fault string) fixture {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"containers", "volumes", "home"} {
+	for _, name := range []string{"containers", "volumes", "images", "home"} {
 		if err := os.Mkdir(filepath.Join(dir, name), 0700); err != nil {
 			t.Fatal(err)
 		}

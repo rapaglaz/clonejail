@@ -77,7 +77,7 @@ end
 complete -c clonejail -f
 complete -c clonejail -n __clonejail_wants_command -a open -d 'Open a saved session in a new VM'
 complete -c clonejail -n __fish_is_first_arg -a list -d 'Show all sessions'
-complete -c clonejail -n __fish_is_first_arg -a clean -d 'Remove leftovers, keep saved code'
+complete -c clonejail -n __fish_is_first_arg -a clean -d 'Remove leftovers and old images, keep saved code'
 complete -c clonejail -n __fish_is_first_arg -a purge -d 'Delete one session or all of them with the code'
 complete -c clonejail -n __fish_is_first_arg -a update -d 'Build the image again'
 complete -c clonejail -n __fish_is_first_arg -a doctor -d 'Check the setup, change nothing'

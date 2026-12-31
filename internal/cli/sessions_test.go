@@ -1166,6 +1166,316 @@ func TestClean(t *testing.T) {
 	}
 }
 
+const (
+	oldTag   = "clonejail:0123456789ab"
+	olderTag = "clonejail:ba9876543210"
+	oldDate  = "2026-01-02T00:00:00Z" // before the current image of the fake
+	newDate  = "2026-01-11T00:00:00Z"
+)
+
+// image adds an image as a build of clonejail leaves it. The current one always exists in the fake.
+func (f fixture) image(tag, built string) {
+	f.putImage(fakeImage{fakeRepository + tag, "sha256:" + tag, built, fakeRepository + tag, built})
+}
+
+func (f fixture) putImage(one fakeImage) {
+	text, _ := json.Marshal(one)
+	write(f.dir+"/images/"+filepath.Base(one.Name), string(text))
+}
+
+func (f fixture) hasTag(tag string) bool { return f.get("images/"+tag) != "" }
+
+// use says which image a container of the fake was started from.
+func (f fixture) use(s session, role, image string) { write(f.dir+"/image-of-"+s.name(role), image) }
+
+func TestCleanImages(t *testing.T) {
+	t.Setenv("TZ", "Asia/Tokyo") // the program shows the local time, 9 hours after UTC
+	f := setup(t, "")
+	f.image(oldTag, oldDate)
+	f.image(olderTag, "2026-01-01T00:00:00Z")
+	keep := f.seed(t, sample, "R", "work")
+	broken := f.seed(t, "https://example.com/o/broken", "C", "work", "fetch")
+	if status, _, msg := run("clean"); status != 1 || !strings.Contains(msg, "needs a terminal") || strings.Contains(f.get("calls"), "delete") {
+		t.Fatal("without a terminal:", status, msg)
+	}
+	if status, out := f.answer(t, "n\n", "clean"); status != 0 || !strings.Contains(out, "Nothing removed.") || strings.Contains(f.get("calls"), "delete") {
+		t.Fatal("answer no:", status, out)
+	}
+	status, out := f.answer(t, "y\n", "clean")
+	if status != 0 || strings.Count(out, "[y/N]") != 1 || f.hasTag(oldTag) || f.hasTag(olderTag) {
+		t.Fatal(status, out, f.get("calls"))
+	}
+	list, result, _ := strings.Cut(out, "[y/N]")
+	for tag, date := range map[string]string{oldTag: "2026-01-02 09:00", olderTag: "2026-01-01 09:00"} {
+		if !strings.Contains(list, tag+"  old image, built "+date+"  delete it") || !strings.Contains(result, "Removed "+tag) {
+			t.Errorf("%s not announced or not reported: %s", tag, out)
+		}
+	}
+	if strings.Contains(out, "may not be free") {
+		t.Error("warning without a reason:", out)
+	}
+	// The code of an unfinished download goes too, the saved code never.
+	if f.has(broken, "work") || f.has(broken, "fetch") || !f.has(keep, "work") || read(keep.file()) != "R" {
+		t.Error(f.get("calls"))
+	}
+	if status, out, msg := run("clean"); status != 0 || !strings.Contains(out, "Nothing to clean") {
+		t.Error("second run:", status, out, msg)
+	}
+
+	t.Run("image stays", func(t *testing.T) {
+		f := setup(t, "keep-image")
+		f.image(oldTag, oldDate)
+		f.image(olderTag, oldDate)
+		status, out := f.answer(t, "y\n", "clean")
+		if status != 1 || strings.Contains(out, "Removed ") || strings.Count(f.get("calls"), "image delete ") != 2 {
+			t.Fatal(status, out)
+		}
+		for _, tag := range []string{oldTag, olderTag} {
+			if !strings.Contains(out, "container image delete "+tag) {
+				t.Errorf("no command for %s: %s", tag, out)
+			}
+		}
+	})
+}
+
+// Each case has a second old image. Its removal shows that clean reached the images at all.
+func TestCleanKeepsImages(t *testing.T) {
+	const old = fakeRepository + oldTag
+	for name, change := range map[string]func(t *testing.T, f fixture) (kept string){
+		"built from the cache": func(t *testing.T, f fixture) string {
+			f.putImage(fakeImage{fakeRepository + "clonejail:aaaaaaaaaaaa", "sha256:a", newDate, "", oldDate})
+			return "clonejail:aaaaaaaaaaaa"
+		},
+		"no date": func(t *testing.T, f fixture) string {
+			f.putImage(fakeImage{fakeRepository + "clonejail:aaaaaaaaaaaa", "sha256:a", "", "", oldDate})
+			return "clonejail:aaaaaaaaaaaa"
+		},
+		"other tag": func(t *testing.T, f fixture) string { f.image("clonejail:mine", oldDate); return "clonejail:mine" },
+		"other server": func(t *testing.T, f fixture) string {
+			f.putImage(fakeImage{"ghcr.io/library/" + oldTag, "sha256:x", oldDate, "", oldDate})
+			return oldTag
+		},
+		"used by a container": func(t *testing.T, f fixture) string {
+			f.image(oldTag, oldDate)
+			write(f.dir+"/stopped", "yes")
+			f.use(f.seed(t, sample, "-", "vm"), "vm", old+" sha256:x")
+			return oldTag
+		},
+		"used under another name": func(t *testing.T, f fixture) string {
+			f.image(oldTag, oldDate)
+			f.use(f.seed(t, sample, "-", "vm"), "vm", "docker.io/library/mine:1 sha256:"+oldTag)
+			return oldTag
+		},
+		"used by an active session": func(t *testing.T, f fixture) string {
+			f.image(oldTag, oldDate)
+			s := f.seed(t, sample, "C", "work", "fetch")
+			f.use(s, "fetch", old+" sha256:x")
+			f.occupy(t, s)
+			return oldTag
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := setup(t, "")
+			kept := change(t, f)
+			f.image(olderTag, oldDate)
+			status, out := f.answer(t, "y\n", "clean")
+			if status != 0 || !f.hasTag(kept) || f.hasTag(olderTag) || strings.Contains(out, "Removed "+kept) {
+				t.Fatal(status, out, f.get("calls"))
+			}
+		})
+	}
+
+	// Apple container looks for the name of the build first, so it could delete the second tag.
+	t.Run("second tag", func(t *testing.T) {
+		f := setup(t, "")
+		f.image(oldTag, oldDate)
+		f.putImage(fakeImage{fakeRepository + "clonejail:aaaaaaaaaaaa", "sha256:" + oldTag, oldDate, old, oldDate})
+		f.image(olderTag, oldDate)
+		if status, out := f.answer(t, "y\n", "clean"); status != 0 || !f.hasTag(oldTag) || !f.hasTag("clonejail:aaaaaaaaaaaa") || f.hasTag(olderTag) {
+			t.Fatal(status, out, f.get("calls"))
+		}
+	})
+
+	t.Run("no current image", func(t *testing.T) {
+		f := setup(t, "absent")
+		f.image(oldTag, oldDate)
+		if status, out, msg := run("clean"); status != 0 || !strings.Contains(out, "Nothing to clean") || !f.hasTag(oldTag) {
+			t.Fatal(status, out, msg)
+		}
+		t.Setenv("CJ_FAULT", "")
+		if _, _, msg := run("clean"); !strings.Contains(msg, "needs a terminal") {
+			t.Fatal("control:", msg)
+		}
+	})
+}
+
+// occupy holds the lock like a session in another terminal.
+func (f fixture) occupy(t *testing.T, s session) {
+	t.Helper()
+	held, err := s.lock(syscall.LOCK_EX)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { held.Close() })
+}
+
+type writerFunc func(p []byte) (int, error)
+
+func (w writerFunc) Write(p []byte) (int, error) { return w(p) }
+
+// A stopped terminal blocks the message of the deletion. If the program waited for it, the limit of the confirmation could pass.
+func TestCleanImageMessages(t *testing.T) {
+	f := setup(t, "image-message")
+	f.image(oldTag, oldDate)
+	calls := ""
+	messages := writerFunc(func(p []byte) (int, error) {
+		if strings.Contains(string(p), "Reclaimed") {
+			calls = f.get("calls")
+		}
+		return len(p), nil
+	})
+	s := session{state: f.stateDir(), out: newScreen(io.Discard), messages: &screen{w: messages}}
+	images, err := s.images(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if removed, err := s.removeImage(images[fakeRepository+oldTag]); !removed || err != nil {
+		t.Fatal(removed, err)
+	}
+	if calls == "" {
+		t.Fatal("control: the message was not shown")
+	}
+	if _, after, _ := strings.Cut(calls, "image delete "); !strings.Contains(after, "image list --format json") {
+		t.Fatal("the message came before the confirmation:", calls)
+	}
+}
+
+// At the question about the code the session is active, but its VM is already gone.
+func TestCleanDuringQuestion(t *testing.T) {
+	f := setup(t, "")
+	c := f.working(t, sample, "--port", freePort(t))
+	s := f.current(sample)
+	c.press(t, "\x03")
+	c.expect(t, "[y/N] ")
+	f.status(t, s, active)
+	if status, out, msg := run("clean"); status != 0 || !strings.Contains(out, "Nothing to clean") {
+		t.Error("no old image:", status, out, msg)
+	}
+	f.image(oldTag, oldDate)
+	if status, out, msg := run("clean"); status != 1 || strings.Contains(out, "Nothing to clean") || !strings.Contains(msg, s.title()) || !strings.Contains(msg, "waits for an answer") {
+		t.Error("old image:", status, out, msg)
+	}
+	c.press(t, "\n")
+	c.end(t)
+	if status, out := f.answer(t, "y\n", "clean"); status != 0 || f.hasTag(oldTag) || !f.has(s, "work") {
+		t.Error("after the answer:", status, out)
+	}
+}
+
+func TestCleanImagesUnknown(t *testing.T) {
+	for _, test := range []string{"images-fail", "images-null", "images-duplicate", "images-incomplete", "images-type", "images-date", "images-current-unreadable", "images-old-unreadable", "images-current-date", "container without image", "active session without VM"} {
+		t.Run(test, func(t *testing.T) {
+			f := setup(t, "")
+			f.image(oldTag, oldDate)
+			if _, _, msg := run("clean"); !strings.Contains(msg, "needs a terminal") {
+				t.Fatal("control:", msg)
+			}
+			switch test {
+			case "container without image":
+				f.use(f.seed(t, sample, "-", "vm"), "vm", "unclear")
+			case "active session without VM":
+				f.occupy(t, f.seed(t, sample, "R", "work"))
+			default:
+				t.Setenv("CJ_FAULT", test)
+			}
+			if status, out, msg := run("clean"); status != 1 || strings.Contains(out, "Nothing to clean") || !strings.Contains(msg, "no image was deleted") {
+				t.Error(status, out, msg)
+			}
+			// The sessions do not depend on the images.
+			broken := f.seed(t, "https://example.com/o/broken", "C", "work")
+			status, out := f.answer(t, "n\n", "clean")
+			if list, _, _ := strings.Cut(out, "[y/N]"); status != 0 || !f.has(broken, "work") || !strings.Contains(list, "old images were not checked") {
+				t.Error("answer no:", status, out)
+			}
+			status, out = f.answer(t, "y\n", "clean")
+			if status != 1 || f.has(broken, "work") || !strings.Contains(out, "no image was deleted") {
+				t.Error(status, out)
+			}
+			if !f.hasTag(oldTag) || strings.Contains(f.get("calls"), "image delete") {
+				t.Error("deleted without knowledge")
+			}
+		})
+	}
+}
+
+func TestCleanImagesAgain(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		status int
+		kept   bool
+	}{
+		{"container starts", 1, true}, {"session starts", 1, true}, {"list fails", 1, true},
+		{"rebuilt", 1, true}, {"replaced with the same date", 1, true},
+		{"disappears", 0, false}, {"disappears during the deletion", 0, false}, {"not confirmed", 1, false},
+		{"unreadable after the deletion", 1, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fault := map[string]string{"disappears during the deletion": "image-vanishes", "not confirmed": "images-null-later", "unreadable after the deletion": "images-unreadable-later"}[test.name]
+			f := setup(t, fault)
+			f.image(oldTag, oldDate)
+			s := f.seed(t, sample, "R", "work")
+			c := f.console(t, "clean")
+			c.expect(t, "[y/N] ")
+			switch test.name {
+			case "container starts":
+				f.put(s, "vm", nil)
+				f.use(s, "vm", fakeRepository+oldTag+" sha256:x")
+			case "session starts":
+				f.occupy(t, s)
+			case "list fails":
+				write(f.dir+"/images-fail", "yes")
+			case "rebuilt": // the current one was built again too, but later
+				f.image(oldTag, "2026-01-03T00:00:00Z")
+			case "replaced with the same date":
+				f.putImage(fakeImage{fakeRepository + oldTag, "sha256:replaced", oldDate, fakeRepository + oldTag, oldDate})
+			case "disappears":
+				os.Remove(f.dir + "/images/" + oldTag)
+			}
+			c.press(t, "y\n")
+			if status := c.end(t); status != test.status || f.hasTag(oldTag) != test.kept {
+				t.Fatal(status, c, f.get("calls"))
+			}
+			if strings.Contains(f.get("calls"), "image delete") != (fault != "") {
+				t.Fatal(f.get("calls"))
+			}
+			// The image is gone, but the command failed.
+			if strings.Contains(c.String(), "may not be free") != (fault == "image-vanishes") {
+				t.Fatal(c)
+			}
+			if strings.Contains(c.String(), "Removed ") != (fault == "image-vanishes") {
+				t.Fatal(c)
+			}
+		})
+	}
+}
+
+// The reason is the same for all images, so it appears once. Each image that stays is named.
+func TestCleanImagesOneReason(t *testing.T) {
+	f := setup(t, "")
+	f.image(oldTag, oldDate)
+	f.image(olderTag, oldDate)
+	s := f.seed(t, sample, "R", "work")
+	c := f.console(t, "clean")
+	c.expect(t, "[y/N] ")
+	f.occupy(t, s)
+	c.press(t, "y\n")
+	status := c.end(t)
+	_, result, _ := strings.Cut(c.String(), "[y/N]")
+	if status != 1 || strings.Count(result, "is active without a VM") != 1 || !strings.Contains(result, oldTag) || !strings.Contains(result, olderTag) || !f.hasTag(oldTag) || !f.hasTag(olderTag) {
+		t.Fatal(status, c)
+	}
+}
+
 // The completions and scripts read stdout, so a warning of Apple container must not get into the table.
 func TestListWarning(t *testing.T) {
 	f := setup(t, "list-warning")
@@ -1237,36 +1547,49 @@ func TestCleanupWithoutScreen(t *testing.T) {
 // The question says "listed sessions", so an answer is worth nothing without the list.
 func TestListNotShown(t *testing.T) {
 	const none = 99
-	for _, failAt := range []int{1, 2, 3, none} {
-		f := setup(t, "")
-		var all []session
-		for _, name := range []string{"one", "two"} {
-			all = append(all, f.seed(t, "https://example.com/o/"+name, "R", "work"))
-		}
-		master, tty := openTerminal(t)
-		defer master.Close()
-		defer tty.Close()
-		s := all[0]
-		s.in, s.out = tty, &screen{w: &brokenScreen{failAt: failAt}, tty: true}
-		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			for ctx.Err() == nil {
-				master.WriteString("y\n")
-				time.Sleep(20 * time.Millisecond)
+	for _, command := range []string{"purge", "clean"} {
+		for _, failAt := range []int{1, 2, 3, none} { // a session, a session or an image, the question
+			f := setup(t, "")
+			var all []session
+			if command == "purge" {
+				all = append(all, f.seed(t, "https://example.com/o/one", "R", "work"), f.seed(t, "https://example.com/o/two", "R", "work"))
+			} else {
+				all = append(all, f.seed(t, "https://example.com/o/one", "C", "work"))
+				f.image(oldTag, oldDate)
 			}
-		}()
-		err := s.purge(stops{ctx, ctx}, allSessions)
-		cancel()
-		<-done
-		// The third write is the question, which counts as no.
-		if (err != nil) != (failAt < 3) {
-			t.Errorf("write %d fails: %v", failAt, err)
-		}
-		for _, one := range all {
-			if f.has(one, "work") != (failAt != none) {
-				t.Errorf("write %d fails: code of %s kept: %v", failAt, one.title(), f.has(one, "work"))
+			master, tty := openTerminal(t)
+			defer master.Close()
+			defer tty.Close()
+			s := all[0]
+			s.in, s.out = tty, &screen{w: &brokenScreen{failAt: failAt}, tty: true}
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				for ctx.Err() == nil {
+					master.WriteString("y\n")
+					time.Sleep(20 * time.Millisecond)
+				}
+			}()
+			var err error
+			if command == "purge" {
+				err = s.purge(stops{ctx, ctx}, allSessions)
+			} else {
+				err = s.clean(stops{ctx, ctx})
+			}
+			cancel()
+			<-done
+			// The third write is the question, which counts as no.
+			if (err != nil) != (failAt < 3) {
+				t.Errorf("%s, write %d fails: %v", command, failAt, err)
+			}
+			for _, one := range all {
+				if f.has(one, "work") != (failAt != none) {
+					t.Errorf("%s, write %d fails: code of %s kept: %v", command, failAt, one.title(), f.has(one, "work"))
+				}
+			}
+			if command == "clean" && f.hasTag(oldTag) != (failAt != none) {
+				t.Errorf("write %d fails: image kept: %v", failAt, f.hasTag(oldTag))
 			}
 		}
 	}

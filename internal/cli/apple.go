@@ -180,8 +180,14 @@ func (s session) labels(role string) []string {
 
 type resource struct {
 	ID            string
-	Configuration struct{ Labels map[string]string }
-	Status        struct{ State string } // only containers have one
+	Configuration struct {
+		Labels map[string]string
+		Image  struct { // only containers have one, like the status
+			Reference  string
+			Descriptor struct{ Digest string }
+		}
+	}
+	Status struct{ State string }
 }
 
 func (s session) owns(r resource, role string) bool {

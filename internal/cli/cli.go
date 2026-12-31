@@ -23,7 +23,7 @@ Usage
 
 Sessions
   list                      Show all sessions
-  clean                     Remove leftovers, keep saved code
+  clean                     Remove leftovers and old images, keep saved code
   purge <name> | --all      Delete one session or all of them with the code
 
 Setup

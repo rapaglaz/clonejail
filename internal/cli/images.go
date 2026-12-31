@@ -1,0 +1,210 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Apple container puts this before the name of a local image.
+const repository = "docker.io/library/"
+
+// ownImage matches only names that imageTag can return, so an image that the owner tagged by hand stays.
+var ownImage = regexp.MustCompile(`^docker\.io/library/clonejail:[0-9a-f]{12}$`)
+
+// builtAs is the annotation with the name that an image got from its build. It stays the same for a second tag.
+const builtAs = "com.apple.containerization.image.name"
+
+// builtAt is the annotation with the date of the build. The field creationDate has the date of the last layer, and that one can be
+// much older when all layers come from the cache.
+const builtAt = "org.opencontainers.image.created"
+
+type imageRow struct {
+	Configuration struct {
+		Name       string
+		Descriptor struct {
+			Digest      string
+			Annotations map[string]string
+		}
+	}
+}
+
+// built returns false when the date is missing or invalid.
+func (r imageRow) built() (time.Time, bool) {
+	date, err := time.Parse(time.RFC3339, r.Configuration.Descriptor.Annotations[builtAt])
+	return date, err == nil
+}
+
+// same returns false after a new build under the same name. The digest alone is not enough, because it can stay the same when all layers
+// come from the cache.
+func (r imageRow) same(other imageRow) bool {
+	a, b := r.Configuration, other.Configuration
+	return a.Name == b.Name && a.Descriptor.Digest == b.Descriptor.Digest && a.Descriptor.Annotations[builtAt] == b.Descriptor.Annotations[builtAt]
+}
+
+// images returns all images by their full name. An error means unknown, never "nothing there".
+func (s session) images(ctx context.Context) (map[string]imageRow, error) {
+	var buf strings.Builder
+	if err := s.container(ctx, short, &buf, "image", "list", "--format", "json"); err != nil {
+		return nil, fmt.Errorf("cannot list images: %w", err)
+	}
+	var rows []imageRow
+	if err := json.Unmarshal([]byte(buf.String()), &rows); err != nil {
+		return nil, fmt.Errorf("invalid image list: %w", err)
+	}
+	found := map[string]imageRow{}
+	for _, row := range rows {
+		name := row.Configuration.Name
+		if _, seen := found[name]; name == "" || seen || row.Configuration.Descriptor.Digest == "" {
+			return nil, errors.New("incomplete image list")
+		}
+		found[name] = row
+	}
+	// The list with details can be null, it leaves out an image that cannot be read, and with another default registry the full name is different.
+	// The short list comes second, so that an image which disappears in between is no error.
+	tags, err := s.imageTags(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, tag := range tags {
+		if _, ok := found[repository+tag]; !ok && ownImage.MatchString(repository+tag) {
+			return nil, fmt.Errorf("the list of images has no details of %s", tag)
+		}
+	}
+	return found, nil
+}
+
+// outdated returns the images of clonejail that were built before the current one. One that was built later can belong to another version.
+// After an update the image of another version can be outdated too, so the list above the question shows the dates.
+func (s session) outdated(ctx context.Context) (map[string]imageRow, error) {
+	images, err := s.images(ctx)
+	if err != nil {
+		return nil, err
+	}
+	current, ok := images[repository+imageTag()]
+	if !ok {
+		return nil, nil // there is nothing to compare with
+	}
+	limit, ok := current.built()
+	if !ok {
+		return nil, fmt.Errorf("%s has no date of its build", imageTag())
+	}
+	names := map[string]int{}
+	for _, row := range images {
+		names[row.Configuration.Descriptor.Annotations[builtAs]]++
+	}
+	old := map[string]imageRow{}
+	for name, row := range images {
+		date, ok := row.built()
+		if !ownImage.MatchString(name) || !ok || !date.Before(limit) {
+			continue
+		}
+		// An image whose annotation has another name is a second tag that somebody added.
+		// "image delete" looks for the annotation before the name, so for the first tag it could delete the second one.
+		others := names[name]
+		switch row.Configuration.Descriptor.Annotations[builtAs] {
+		case "":
+		case name:
+			others--
+		default:
+			continue
+		}
+		if others == 0 {
+			old[name] = row
+		}
+	}
+	return old, nil
+}
+
+// oldImages returns the outdated images that nothing uses. An error means that no image can be deleted.
+func (s session) oldImages(ctx context.Context) ([]imageRow, error) {
+	images, err := s.outdated(ctx)
+	if err != nil || len(images) == 0 {
+		return nil, err // containers and sessions do not matter when there is nothing to delete
+	}
+	containers, err := s.resources(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	used := map[string]bool{}
+	for id, r := range containers {
+		image := r.Configuration.Image
+		if image.Reference == "" || image.Descriptor.Digest == "" {
+			return nil, fmt.Errorf("the image of the container %s is unknown", printable(id))
+		}
+		used[image.Reference], used[image.Descriptor.Digest] = true, true
+	}
+	// After the list of containers, so that a VM which starts or ends in between is noticed.
+	entries, err := s.entries(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range entries {
+		_, runs := containers[e.session.name("vm")]
+		_, downloads := containers[e.session.name("fetch")]
+		if e.status == active && !runs && !downloads {
+			return nil, fmt.Errorf("%s is active without a VM, so its image is unknown. It starts, or it waits for an answer in its terminal\nThen run again: clonejail clean", e.name)
+		}
+	}
+	var old []imageRow
+	for name, row := range images {
+		if !used[name] && !used[row.Configuration.Descriptor.Digest] {
+			old = append(old, row)
+		}
+	}
+	slices.SortFunc(old, func(a, b imageRow) int { return strings.Compare(a.Configuration.Name, b.Configuration.Name) })
+	return old, nil
+}
+
+// errUndecided means that no image can be deleted now, and not only this one.
+var errUndecided = errors.New("not deleted")
+
+// removeImage returns false when the image was already gone. Like for a VM, a stopped terminal must not delay the confirmation.
+func (s session) removeImage(image imageRow) (removed bool, err error) {
+	err = s.quietly(func(quiet session) error {
+		removed, err = quiet.removeImageNow(image)
+		return err
+	})
+	return removed, err
+}
+
+// removeImageNow decides again from new lists, and only about the image that was shown above the question.
+func (s session) removeImageNow(image imageRow) (bool, error) {
+	name := image.Configuration.Name
+	// Like the removal of a VM, it does not stop at Ctrl+C.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	old, err := s.oldImages(ctx)
+	if err != nil {
+		return false, fmt.Errorf("%w: %w", errUndecided, err)
+	}
+	unused := slices.ContainsFunc(old, image.same)
+	var reason error
+	if unused {
+		// force only ignores an image that another clean has just deleted.
+		reason = s.container(ctx, time.Minute, io.Discard, "image", "delete", "--force", name)
+	}
+	// A new list confirms the removal, even when delete failed.
+	left, err := s.images(ctx)
+	if err != nil {
+		return false, errors.Join(err, reason)
+	}
+	if _, remains := left[name]; !remains {
+		if reason != nil {
+			s.out.warn("%s is gone, but its deletion reported an error, so its space may not be free: %v", shortName(name), reason)
+		}
+		return unused, nil
+	}
+	if !unused {
+		return false, errors.New("the image was used or changed in the meantime, not deleted")
+	}
+	return false, errors.Join(fmt.Errorf("the image still exists. Delete it with: container image delete %s", shortName(name)), reason)
+}
+
+func shortName(image string) string { return strings.TrimPrefix(image, repository) }

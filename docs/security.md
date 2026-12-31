@@ -70,6 +70,6 @@ the local image, the tools in it and other processes of your account.
   keep the VM.
 - Unsaved changes in the browser are lost at Ctrl+C. Save the files first.
 - An `unknown` session keeps its code, but `open` refuses it. What happens with it is your decision.
-- Avoid concurrent image builds because they share the Apple builder. clonejail never deletes an old image. After
-  a change of the image files it keeps its old tag, otherwise it stays without a tag. `container image list` shows the images,
-  `clonejail doctor` prints the tag in use. Delete an old one with `container image delete clonejail:<tag>`.
+- Avoid concurrent image builds because they share the Apple builder. Only `clonejail clean` deletes [old images](usage.md#old-images).
+  If another version of clonejail starts a session with an old image in the moment of its deletion, the start fails. Saved code is kept.
+  The same can happen while `open` of another version removes a VM that a crash left, because this VM can have another image.
