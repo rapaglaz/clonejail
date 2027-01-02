@@ -4,7 +4,7 @@ import "strings"
 
 // helps has a text for each command. A sentence needs its full stop, because a line without one is a heading.
 var helps = map[string]string{
-	"help": usage,
+	"--help": usage,
 
 	"open": `Open the saved code of a session in a new VM.
 
@@ -119,18 +119,9 @@ In a terminal it shows the line for the configuration of the shell.
 When the output goes to a file or to another program, it prints the script.
 "clonejail completions" is the same command.
 `,
-
-	"version": `Show the version of clonejail.
-
-Usage
-  clonejail version
-
-It has no parameters.
-"clonejail --version" is the same command.
-`,
 }
 
-// helpFor returns the command whose help is wanted, and "help" for the general one. A help option wins over all other words, also over
+// helpFor returns the command whose help is wanted, and "--help" for the general one. A help option wins over all other words, also over
 // wrong ones, so that "purge x --help" never deletes something.
 func helpFor(args []string) (command string, wanted bool) {
 	isHelp := func(arg string) bool { return arg == "--help" || arg == "-h" }
@@ -143,17 +134,14 @@ func helpFor(args []string) (command string, wanted bool) {
 			if i+1 < len(args) && !isHelp(args[i+1]) {
 				i++ // the value is no command
 			}
-		case args[i] == "--no-install" || len(words) == 0 && strings.HasPrefix(args[i], "-") && mainName(args[i]) == args[i]:
+		case args[i] == "--no-install" || len(words) == 0 && strings.HasPrefix(args[i], "-"):
 			// An option before the command, known or not
 		default:
 			words = append(words, args[i])
 		}
 	}
-	if len(words) > 1 && words[0] == "help" {
-		words = words[1:]
-	}
 	if len(words) == 0 || strings.HasPrefix(words[0], "https://") {
-		return "help", wanted // a URL has no command, and the general help describes its options
+		return "--help", wanted // a URL has no command, and the general help describes its options
 	}
 	return mainName(words[0]), wanted
 }

@@ -99,7 +99,8 @@ Open the printed application link in the same private window. The printed link o
 | `clonejail update` | Build the image again without a cache. Saved sessions use it from the next `open` |
 | `clonejail completion bash\|zsh\|fish` | Show how to install the [completion](docs/usage.md#shell-completions) for this shell |
 | `clonejail doctor` | Check the setup, the images with their space and the sessions. It changes nothing |
-| `clonejail <command> --help` | Show the parameters of one command. `clonejail help <command>` does the same |
+| `clonejail --help` | Show all commands and options. After a command, `--help` shows its parameters. `-h` is the same option |
+| `clonejail --version` | Show the version of clonejail |
 
 Keep clonejail in its own terminal tab, not in the background. The process forwards the ports and asks about the code.
 

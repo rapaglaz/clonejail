@@ -13,7 +13,7 @@ func run(args ...string) (status int, stdout, stderr string) {
 }
 
 func TestHelp(t *testing.T) {
-	for _, args := range [][]string{nil, {"help"}, {"-h"}, {"--help"}} {
+	for _, args := range [][]string{nil, {"-h"}, {"--help"}, {"--version", "--help"}} {
 		if status, stdout, stderr := run(args...); status != 0 || stdout != usage || stderr != "" {
 			t.Errorf("%q: status %d, stdout %q, stderr %q", args, status, stdout, stderr)
 		}
@@ -25,7 +25,7 @@ func TestCommandHelp(t *testing.T) {
 	kept := f.seed(t, sample, "R", "work")
 	for command, words := range map[string][]string{
 		"open": {"clonejail open <name>", "--port N", "1024 to 65535", "--browser NAME", browserVariable}, "purge": {"clonejail purge <name>", "--all"},
-		"completion": {"bash", "zsh", "fish"}, "list": nil, "clean": {"--all", "current one"}, "update": nil, "doctor": nil, "images": {"built earlier", "built later"}, "version": nil,
+		"completion": {"bash", "zsh", "fish"}, "list": nil, "clean": {"--all", "current one"}, "update": nil, "doctor": nil, "images": {"built earlier", "built later"},
 	} {
 		status, text, stderr := run(command, "--help")
 		if status != 0 || stderr != "" || text == usage || !strings.Contains(text, "\nUsage\n  clonejail "+command) {
@@ -38,8 +38,8 @@ func TestCommandHelp(t *testing.T) {
 		}
 		// The help wins over all other words, also over wrong ones.
 		for _, args := range [][]string{
-			{command, "-h"}, {"help", command}, {"--help", command}, {command, kept.title(), "--help"}, {command, "--all", "x", "--help"},
-			{"--port", "80", command, "--help"}, {command, "--browser", "--help"}, {"--no-install", command, "--help"}, {"help", command, "--help"},
+			{command, "-h"}, {"-h", command}, {"--help", command}, {command, kept.title(), "--help"}, {command, "--all", "x", "--help"},
+			{"--port", "80", command, "--help"}, {command, "--browser", "--help"}, {"--no-install", command, "--help"}, {"--version", command, "--help"},
 			{"--all", command, "--help"}, {"--port=3000", command, "--help"},
 		} {
 			if status, stdout, stderr := run(args...); status != 0 || stdout != text || stderr != "" {
@@ -53,12 +53,12 @@ func TestCommandHelp(t *testing.T) {
 			t.Errorf("%s: status %d, stdout %q", alias, status, stdout)
 		}
 	}
-	for _, args := range [][]string{{sample, "--help"}, {"--port", "3000", "-h"}, {"help", "help"}} {
+	for _, args := range [][]string{{sample, "--help"}, {"--port", "3000", "-h"}, {"--help", "-h"}} {
 		if status, stdout, _ := run(args...); status != 0 || stdout != usage {
 			t.Errorf("%q: status %d, stdout %q", args, status, stdout)
 		}
 	}
-	for _, args := range [][]string{{"udpate", "--help"}, {"help", "udpate"}, {"help", "udpate", "--help"}} {
+	for _, args := range [][]string{{"udpate", "--help"}, {"--help", "udpate"}} {
 		if status, stdout, stderr := run(args...); status != 2 || stdout != "" || !strings.Contains(stderr, `Unknown command or option: "udpate"`) {
 			t.Errorf("%q: status %d, stdout %q, stderr %q", args, status, stdout, stderr)
 		}
@@ -71,7 +71,7 @@ func TestCommandHelp(t *testing.T) {
 func TestHelpColors(t *testing.T) {
 	f := setup(t, "")
 	help := func(args ...string) string {
-		c := f.console(t, append([]string{"help"}, args...)...)
+		c := f.console(t, append(args, "--help")...)
 		if status := c.end(t); status != 0 {
 			t.Fatal(status, c)
 		}
@@ -80,6 +80,7 @@ func TestHelpColors(t *testing.T) {
 	colored := help()
 	for _, line := range []string{
 		bold + "Sessions" + reset,
+		"  " + cyan + "-h" + reset + ", " + cyan + "--help" + reset + "                Show this help, or after a command its parameters",
 		bold + "Options for <https-url> and open" + reset,
 		"  " + cyan + "clonejail" + reset + " " + cyan + "open" + reset + " " + bold + "<name>" + reset + "     Open a saved session in a new VM",
 		"  " + cyan + "purge" + reset + " " + bold + "<name>" + reset + " | " + cyan + "--all" + reset + "      Delete one session or all of them with the code",
@@ -115,11 +116,9 @@ func TestHelpColors(t *testing.T) {
 }
 
 func TestVersion(t *testing.T) {
-	for _, command := range []string{"version", "--version"} {
-		status, stdout, stderr := run(command)
-		if fields := strings.Fields(stdout); status != 0 || len(fields) != 2 || fields[0] != "clonejail" || stderr != "" {
-			t.Errorf("%s: status %d, stdout %q, stderr %q", command, status, stdout, stderr)
-		}
+	status, stdout, stderr := run("--version")
+	if fields := strings.Fields(stdout); status != 0 || len(fields) != 2 || fields[0] != "clonejail" || stderr != "" {
+		t.Errorf("status %d, stdout %q, stderr %q", status, stdout, stderr)
 	}
 }
 
@@ -128,11 +127,15 @@ func TestWrongArguments(t *testing.T) {
 		args []string
 		want string // the part of the message that names the problem
 	}{
-		{[]string{"unknown"}, `Unknown command or option: "unknown"`},
+		{[]string{"unknown"}, "Unknown command or option: \"unknown\"\n  clonejail --help\n"},
+		// They are only options
+		{[]string{"help"}, `Unknown command or option: "help"`},
+		{[]string{"help", "open"}, `Unknown command or option: "help"`},
+		{[]string{"help", "--help"}, `Unknown command or option: "help"`},
+		{[]string{"version"}, `Unknown command or option: "version"`},
 		{[]string{"--unknown"}, `Unknown command or option: "--unknown"`},
 		{[]string{""}, `Unknown command or option: ""`},
 		{[]string{"--unknown", "help"}, `Unknown command or option: "--unknown"`},
-		{[]string{"help", "--unknown"}, `Unexpected argument: "--unknown"`},
 		{[]string{"--version", "x"}, `Unexpected argument: "x"`},
 		{[]string{"\x1b[31m"}, `Unknown command or option: "\x1b[31m"`},
 		{[]string{"open"}, `Missing name after: "open"`},
@@ -174,7 +177,7 @@ func TestWrongArguments(t *testing.T) {
 		{[]string{"--port", "3000", "open", "--browser", "none", "x", "y"}, `Unexpected argument: "y"`},
 		{[]string{"--browser", "firefox", "list"}, `Unexpected argument: "--browser"`},
 		{[]string{"--port", "3000", "purge", "x"}, `Unexpected argument: "--port"`},
-		{[]string{"--browser", "none", "help"}, `Unexpected argument: "--browser"`},
+		{[]string{"--browser", "none", "--version"}, `Unexpected argument: "--browser"`},
 		{[]string{"purge", "x", "--browser", "firefox"}, `Unexpected argument: "--browser"`},
 		{[]string{"list", "--browser", "firefox"}, `Unexpected argument: "--browser"`},
 		{[]string{"open", "x", "--no-install"}, `Unexpected argument: "--no-install"`},
@@ -204,7 +207,7 @@ func TestWrongArguments(t *testing.T) {
 
 // The scope is closed: these commands of the predecessor do not come back.
 func TestNoOtherCommands(t *testing.T) {
-	for _, command := range []string{"run", "check", "stop", "kill", "shell", "logs"} {
+	for _, command := range []string{"run", "check", "stop", "kill", "shell", "logs", "help", "version"} {
 		if status, stdout, _ := run(command); status != 2 || stdout != "" {
 			t.Errorf("%s: status %d, stdout %q", command, status, stdout)
 		}

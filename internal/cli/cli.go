@@ -21,18 +21,22 @@ Usage
   clonejail <https-url>     Open a repository, a pull or merge request in a new session
   clonejail open <name>     Open a saved session in a new VM
 
+Options
+  --version                 Show the version
+  -h, --help                Show this help, or after a command its parameters
+
 Sessions
   list                      Show all sessions
   clean [--all]             Remove leftovers and old images, keep saved code
   purge <name> | --all      Delete one session or all of them with the code
 
-Setup
-  doctor                    Check the setup, change nothing
+Images
   images                    Show the images of clonejail
   update                    Build the image again
+
+Other
+  doctor                    Check the setup, change nothing
   completion <shell>        Show how to install the completion for bash, zsh or fish
-  help | version            Show this help or the version
-  <command> --help          Show the parameters of one command
 
 Options for <https-url> and open
   --port N                  Port of the application (new session: 4200)
@@ -84,17 +88,17 @@ var (
 	}
 
 	// In the help, a line without a full stop is a heading, and two spaces end a command or an option.
-	// A | separates two alternatives and [ ] mark an optional part. They are not typed, so they get no style.
+	// A | or a comma separates two alternatives and [ ] mark an optional part. They are not typed, so they get no style.
 	helpHeading     = regexp.MustCompile(`(?m)^\S.*[^.\n]$`)
 	helpUsage       = regexp.MustCompile(`\nUsage\n(?:  \S+(?: \S+)*\n)+`) // without an explanation after the command
 	helpSyntax      = regexp.MustCompile(`(?m)^  \S+(?: \S+)*  `)
-	helpWord        = regexp.MustCompile(`[^\s|\[\]]+`)
+	helpWord        = regexp.MustCompile(`[^\s|,\[\]]+`)
 	helpPlaceholder = regexp.MustCompile(`^(<.*>|[A-Z]+)$`)
 )
 
 // Other names of the commands. Everything after the first check knows only the main name.
 var aliases = map[string]string{
-	"-h": "help", "--help": "help", "--version": "version", "ls": "list", "reopen": "open", "completions": "completion",
+	"ls": "list", "reopen": "open", "completions": "completion",
 }
 
 // allSessions is not a valid name, so it cannot be confused with a session.
@@ -124,7 +128,7 @@ func validPort(port string) bool {
 
 func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		args = []string{"help"}
+		return showHelp(stdout, usage)
 	}
 	if command, wanted := helpFor(args); wanted {
 		text, ok := helps[command]
@@ -173,15 +177,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	command, rest := mainName(words[0]), words[1:]
 	switch command {
-	case "help":
-		target = command
-		if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
-			target, rest = mainName(rest[0]), rest[1:]
-			if helps[target] == "" {
-				return misuse(stderr, "Unknown command or option", target)
-			}
-		}
-	case "version", "list", "images", "update", "doctor":
+	case "--version", "list", "images", "update", "doctor":
 	case "clean":
 		if len(rest) == 1 && validName.MatchString(rest[0]) {
 			fmt.Fprintf(stderr, "clean takes no name and keeps saved code. To delete this session with its code:\n  clonejail purge %s\n", rest[0])
@@ -262,9 +258,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	switch command {
-	case "help":
-		return showHelp(stdout, helps[target])
-	case "version":
+	case "--version":
 		version := "unknown"
 		if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
 			version = info.Main.Version
@@ -355,6 +349,6 @@ func help(out *screen, text string) string {
 }
 
 func misuse(stderr io.Writer, problem, arg string) int {
-	fmt.Fprintf(stderr, "%s: %q\n  clonejail help\n", problem, arg)
+	fmt.Fprintf(stderr, "%s: %q\n  clonejail --help\n", problem, arg)
 	return 2
 }
