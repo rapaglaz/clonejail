@@ -1,3 +1,15 @@
+## [0.7.1](https://github.com/rapaglaz/clonejail/compare/v0.7.0...v0.7.1) (2027-01-02)
+
+### Features
+
+* **BREAKING** make help and version options only ([#80](https://github.com/rapaglaz/clonejail/issues/80)) ([2cc8f7c](https://github.com/rapaglaz/clonejail/commit/2cc8f7c451c60777f0749d17adbc13272a8d1d48))
+  use `clonejail --help` and `clonejail --version` instead of `clonejail help` and `clonejail version`
+* show the images of clonejail with a new command ([#79](https://github.com/rapaglaz/clonejail/issues/79)) ([2635f15](https://github.com/rapaglaz/clonejail/commit/2635f159f742a48aa3f4f6524220d6ea05912c3b))
+
+### Bug Fixes
+
+* make the image table of clean --all clearer ([#78](https://github.com/rapaglaz/clonejail/issues/78)) ([3a676c8](https://github.com/rapaglaz/clonejail/commit/3a676c8bada4912785aed9bc60fd0a299526c505))
+
 ## [0.7.0](https://github.com/rapaglaz/clonejail/compare/v0.6.2...v0.7.0) (2026-12-31)
 
 ### Features
