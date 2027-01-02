@@ -17,6 +17,7 @@ func TestServiceStart(t *testing.T) {
 		{"clean", "[y/N] ", "y\n", "delete --force "},
 		{"purge", "[y/N] ", "y\n", "volume delete "},
 		{"list", "", "", "volume list "},
+		{"images", "", "", "image list "},
 	} {
 		for _, fault := range []string{"off", ""} {
 			t.Run(test.command+" "+fault, func(t *testing.T) {
@@ -60,7 +61,7 @@ func TestServiceStart(t *testing.T) {
 // Doctor changes nothing, the completions call list without a terminal, and an unclear answer is not a stopped service.
 func TestServiceNotStarted(t *testing.T) {
 	for _, test := range []struct{ fault, command string }{
-		{"off", "doctor"}, {"off", "list"},
+		{"off", "doctor"}, {"off", "list"}, {"off", "images"},
 		{"not-running", sample}, {"no-json", sample}, {"other-code", sample},
 	} {
 		t.Run(test.fault+" "+test.command, func(t *testing.T) {
@@ -87,7 +88,7 @@ func TestServiceNotStarted(t *testing.T) {
 func TestNotInstalled(t *testing.T) {
 	f := setup(t, "")
 	f.forget("container")
-	for _, command := range []string{"list", "clean", "update", sample} {
+	for _, command := range []string{"list", "images", "clean", "update", sample} {
 		status, out, msg := run(command)
 		if status != 1 || !strings.Contains(msg, "Apple container is not installed\nGet it from: https://github.com/apple/container\n") || strings.Contains(out+msg, "system start") {
 			t.Errorf("%s: status %d, %s%s", command, status, out, msg)

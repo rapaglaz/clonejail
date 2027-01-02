@@ -147,14 +147,14 @@ func TestZshCompletion(t *testing.T) {
 		}
 	}
 	// The program refuses options for these commands and after a surplus word
-	for _, line := range []string{"list", "--port 3000 purge", "--port 3000 clean", "clean", "clean --all", "--browser firefox list", "list --browser", "--version", sample + " y", "open x y", "open x y --browser", "--no-install open", "completion zsh x", "--port 3000 completion", "completion --browser", "open --no-install", "open x --no-install", "--no-install purge"} {
+	for _, line := range []string{"list", "images", "--port 3000 purge", "--port 3000 clean", "clean", "clean --all", "--browser firefox list", "list --browser", "--version", sample + " y", "open x y", "open x y --browser", "--no-install open", "completion zsh x", "--port 3000 completion", "completion --browser", "open --no-install", "open x --no-install", "--no-install purge"} {
 		if out := shell(t, "zsh", "-fc", options, "zsh", file, line); out != "" {
 			t.Errorf("%s: %q", line, out)
 		}
 	}
 	const commands = `_arguments() { _clonejail_commands }; _describe() { print -l -- ${(P)argv[-1]} }; words=(clonejail ${=2} ""); CURRENT=$#words; compdef() { }; source "$1"; _clonejail`
 	for line, want := range map[string]bool{"": true, "--port 3000": false} {
-		if out := shell(t, "zsh", "-fc", commands, "zsh", file, line); !strings.Contains(out, "open:") || strings.Contains(out, "list:") != want || strings.Contains(out, "purge:") != want {
+		if out := shell(t, "zsh", "-fc", commands, "zsh", file, line); !strings.Contains(out, "open:") || strings.Contains(out, "list:") != want || strings.Contains(out, "images:") != want || strings.Contains(out, "purge:") != want {
 			t.Errorf("%q: %q", line, out)
 		}
 	}
@@ -300,7 +300,7 @@ func testCompletion(t *testing.T, run func(t *testing.T, line string) string) {
 	for line, want := range map[string]string{
 		"clonejail --no-install --": "--browser --port", "clonejail https://example.com/o/x --no-install --port 3000 --": "--browser",
 		"clonejail --no-install https://example.com/o/x --browser ": browserNames(), "clonejail --no-install ": "",
-		"clonejail ":             "clean completion doctor help list open purge update version",
+		"clonejail ":             "clean completion doctor help images list open purge update version",
 		"clonejail --port 3000 ": "open", "clonejail completion ": shells, "clonejail completions ": shells, "clonejail completion z": "zsh", "clonejail open do": "done-aaaa",
 	} {
 		if got := words(line); got != want {
@@ -310,7 +310,7 @@ func testCompletion(t *testing.T, run func(t *testing.T, line string) string) {
 	offered(t, complete("clonejail --port 3000 open --browser firefox "), "done-aaaa", "left-bbbb")
 	offered(t, complete("clonejail --port 3000 open done-aaaa "))
 	// The program refuses options for the other commands and after a surplus word
-	for _, line := range []string{"clonejail purge done-aaaa --", "clonejail list --", "clonejail list --browser ", "clonejail --port 3000 purge ", "clonejail --version --",
+	for _, line := range []string{"clonejail purge done-aaaa --", "clonejail list --", "clonejail images --", "clonejail list --browser ", "clonejail --port 3000 purge ", "clonejail --version --",
 		"clonejail https://example.com/o/x y --", "clonejail open x y --", "clonejail open x y --browser ",
 		"clonejail --no-install open ", "clonejail open x --no-install --", "clonejail --no-install purge ",
 		"clonejail completion bash ", "clonejail completion --", "clonejail --port 3000 completion ", "clonejail completion --browser "} {

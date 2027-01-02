@@ -95,6 +95,7 @@ Open the printed application link in the same private window. The printed link o
 | `clonejail clean --all` | Remove all other images of clonejail too, also the current one. The next session then needs a new build |
 | `clonejail purge <name>` | Delete a session that is not in use, with its code, after a question |
 | `clonejail purge --all` | Show all sessions, ask once and delete them with their code. Sessions in use or in an unknown state are skipped |
+| `clonejail images` | Show all images of clonejail with the date of their build and their size. It removes nothing |
 | `clonejail update` | Build the image again without a cache. Saved sessions use it from the next `open` |
 | `clonejail completion bash\|zsh\|fish` | Show how to install the [completion](docs/usage.md#shell-completions) for this shell |
 | `clonejail doctor` | Check the setup, the images with their space and the sessions. It changes nothing |

@@ -28,6 +28,7 @@ Sessions
 
 Setup
   doctor                    Check the setup, change nothing
+  images                    Show the images of clonejail
   update                    Build the image again
   completion <shell>        Show how to install the completion for bash, zsh or fish
   help | version            Show this help or the version
@@ -180,7 +181,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 				return misuse(stderr, "Unknown command or option", target)
 			}
 		}
-	case "version", "list", "update", "doctor":
+	case "version", "list", "images", "update", "doctor":
 	case "clean":
 		if len(rest) == 1 && validName.MatchString(rest[0]) {
 			fmt.Fprintf(stderr, "clean takes no name and keeps saved code. To delete this session with its code:\n  clonejail purge %s\n", rest[0])
@@ -295,6 +296,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	switch command {
 	case "list":
 		err = s.list(stop.first)
+	case "images":
+		err = s.showImages(stop.first)
 	case "clean":
 		err = s.clean(stop, target == allImages)
 	case "purge":

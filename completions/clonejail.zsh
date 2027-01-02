@@ -33,6 +33,7 @@ _clonejail_commands() {
       'list:Show all sessions'
       'clean:Remove leftovers and old images, keep saved code'
       'purge:Delete one session or all of them with the code'
+      'images:Show the images of clonejail'
       'update:Build the image again'
       'doctor:Check the setup, change nothing'
       'completion:Show how to install the completion of a shell'
