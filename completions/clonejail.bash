@@ -98,10 +98,11 @@ _clonejail() {
         return 0
     elif [[ $current == -* ]]; then
         read -r -a offers <<<"$options"
+        ((count || used)) || offers+=(--help --version)
     elif ((count == 0)); then
         # Only a download can skip the installation, and the other commands take no options.
         ((no_install)) || offers=(open)
-        ((used)) || offers+=(list clean purge images update doctor completion help version)
+        ((used)) || offers+=(list clean purge images update doctor completion)
     elif ((count == 1)); then
         case $command in
         open | reopen) _clonejail_sessions saved interrupted ;;

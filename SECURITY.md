@@ -4,7 +4,7 @@
 
 Use **Report a vulnerability** in the Security tab of this repository. The report stays private. Do not open a public issue.
 
-Describe the version (`clonejail version`), the version of macOS and of Apple container, the steps and the result.
+Describe the version (`clonejail --version`), the version of macOS and of Apple container, the steps and the result.
 Do not attach credentials or the token of an editor.
 
 Only the latest release gets fixes. This is a personal project, so there is no guaranteed time for an answer.

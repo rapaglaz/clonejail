@@ -57,7 +57,7 @@ jobs:
       - name: Build and check the program
         run: |
           mise run check
-          test "$(dist/clonejail version)" = "clonejail $TAG"
+          test "$(dist/clonejail --version)" = "clonejail $TAG"
           test "$(lipo -archs dist/clonejail)" = arm64
       - name: Create the release notes
         run: mise exec -- git cliff --latest --strip all --output "$RUNNER_TEMP/notes.md"

@@ -158,6 +158,11 @@ func TestZshCompletion(t *testing.T) {
 			t.Errorf("%q: %q", line, out)
 		}
 	}
+	for line, want := range map[string]bool{"": true, "--port 3000": false, "--no-install": false, "--browser": false, "open": false, "--help": false} {
+		if out := shell(t, "zsh", "-fc", options, "zsh", file, line); strings.Contains(out, "--help[") != want || strings.Contains(out, "--version[") != want {
+			t.Errorf("--help and --version after %q: %q", line, out)
+		}
+	}
 	if out := shell(t, "zsh", "-fc", "_message() { print -r -- $1 }; "+commands, "zsh", file, "--no-install"); out != "URL\n" {
 		t.Errorf("commands after --no-install: %q", out)
 	}
@@ -292,6 +297,9 @@ func testCompletion(t *testing.T, run func(t *testing.T, line string) string) {
 			if strings.Contains(start, "open") {
 				want = test.open
 			}
+			if start == "clonejail" && test.typed == " --" {
+				want = "--browser --help --no-install --port --version"
+			}
 			if got := words(start + test.typed); got != want {
 				t.Errorf("%s%s: got %q, want %q", start, test.typed, got, want)
 			}
@@ -300,7 +308,7 @@ func testCompletion(t *testing.T, run func(t *testing.T, line string) string) {
 	for line, want := range map[string]string{
 		"clonejail --no-install --": "--browser --port", "clonejail https://example.com/o/x --no-install --port 3000 --": "--browser",
 		"clonejail --no-install https://example.com/o/x --browser ": browserNames(), "clonejail --no-install ": "",
-		"clonejail ":             "clean completion doctor help images list open purge update version",
+		"clonejail ": "clean completion doctor images list open purge update", "clonejail --h": "--help", "clonejail --v": "--version", "clonejail open --h": "",
 		"clonejail --port 3000 ": "open", "clonejail completion ": shells, "clonejail completions ": shells, "clonejail completion z": "zsh", "clonejail open do": "done-aaaa",
 	} {
 		if got := words(line); got != want {

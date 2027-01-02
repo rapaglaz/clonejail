@@ -37,8 +37,6 @@ _clonejail_commands() {
       'update:Build the image again'
       'doctor:Check the setup, change nothing'
       'completion:Show how to install the completion of a shell'
-      'help:Show the help'
-      'version:Show the version'
     )
   fi
   _describe -t commands 'command' commands
@@ -67,6 +65,10 @@ _clonejail() {
     fi
   done
   if (( CURRENT == 2 )); then
+    # They make no sense together with another option.
+    if (( ! used )); then
+      options+=('(- *)--help[Show the help]' '(- *)--version[Show the version]')
+    fi
     _arguments $options '1:command or URL: _clonejail_commands'
     return
   fi
