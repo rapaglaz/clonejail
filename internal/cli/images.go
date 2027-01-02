@@ -141,7 +141,7 @@ func (s session) describe(ctx context.Context, images []imageRow) string {
 		parts = append(parts, s.out.table("Old images", []string{"NAME", "BUILT", "PACKED"}, old))
 	}
 	if len(others) > 0 {
-		parts = append(parts, s.out.table("Images that clean keeps without --all", []string{"NAME", "BUILT", "PACKED", "KEPT BECAUSE"}, others))
+		parts = append(parts, s.out.table("Images that only --all removes", []string{"NAME", "BUILT", "PACKED", "NOTE"}, others))
 	}
 	// Images can share layers, so a sum of the packed sizes would promise too much space.
 	if space, err := s.imageSpace(ctx); err != nil {
