@@ -237,6 +237,7 @@ func fake(dir string, args []string) int {
 			}
 		}
 	case call == "system df --format json":
+		pause("df")
 		switch fault {
 		case "df-fail":
 			return 1

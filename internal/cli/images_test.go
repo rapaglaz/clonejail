@@ -59,3 +59,19 @@ func TestImagesUnknown(t *testing.T) {
 		})
 	}
 }
+
+// A script must not continue after Ctrl+C, and an interrupted check is no problem of Apple container.
+func TestImagesInterrupted(t *testing.T) {
+	for _, stage := range []string{"images", "df"} {
+		t.Run(stage, func(t *testing.T) {
+			f := setup(t, "hang-"+stage)
+			c := f.console(t, "images")
+			f.wait(t, "waiting")
+			c.press(t, "\x03")
+			status, out := c.end(t), c.String()
+			if status != 1 || !strings.Contains(out, "stopped by signal: interrupt") || strings.Contains(out, "Images (") || strings.Contains(out, "Cannot check") {
+				t.Errorf("status %d, %s", status, out)
+			}
+		})
+	}
+}

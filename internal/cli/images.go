@@ -161,6 +161,9 @@ func (s session) showImages(ctx context.Context) error {
 		return err
 	}
 	images, err := s.images(ctx)
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
 	if err != nil {
 		return err
 	}
@@ -181,7 +184,12 @@ func (s session) showImages(ctx context.Context) error {
 		note := cmp.Or(relation(images, image.Configuration.Name), "built earlier")
 		rows = append(rows, []cell{{cyan, name}, {"", built}, {"", packed}, {"", note}})
 	}
-	fmt.Fprint(s.out, s.out.table("Images", []string{"NAME", "BUILT", "PACKED", "NOTE"}, rows)+"\n"+s.spaceLine(ctx))
+	space := s.spaceLine(ctx)
+	// Without this check, Ctrl+C would look like a problem with the space and end with the status 0.
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
+	fmt.Fprint(s.out, s.out.table("Images", []string{"NAME", "BUILT", "PACKED", "NOTE"}, rows)+"\n"+space)
 	if _, exists := images[repository+imageTag()]; !exists {
 		fmt.Fprintln(s.out)
 		s.out.warn("The current image is missing, build it with: clonejail update")
