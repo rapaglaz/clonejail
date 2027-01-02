@@ -2091,7 +2091,7 @@ func TestRemovalList(t *testing.T) {
 		{"only images", "", "clean", false, true, images + "{bold}Remove 1 old image? Saved code is kept. [y/N] {reset}"},
 		{"all images", "", "clean --all", false, true, "{bold}{yellow}Old images (1){reset}\n  {dim}NAME{reset}                    {dim}BUILT{reset}             {dim}PACKED{reset}\n" +
 			"  {cyan}" + oldTag + "{reset}  2026-01-02 09:00  687 MB\n\n" +
-			"{bold}{yellow}Images that clean keeps without --all (1){reset}\n  {dim}NAME{reset}                    {dim}BUILT{reset}             {dim}PACKED{reset}  {dim}KEPT BECAUSE{reset}\n" +
+			"{bold}{yellow}Images that only --all removes (1){reset}\n  {dim}NAME{reset}                    {dim}BUILT{reset}             {dim}PACKED{reset}  {dim}NOTE{reset}\n" +
 			"  {yellow}" + imageTag() + "{reset}  {yellow}2026-01-10 09:00{reset}  {yellow}687 MB{reset}  {yellow}current image{reset}\n\n" +
 			"  All images of Apple container use {bold}{white}28.6 GB{reset}, unpacked copies included.\n\n" +
 			"{yellow}!{reset} Without the current image, open and new sessions need a new build and your consent to the license.\n\n" +
