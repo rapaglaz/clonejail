@@ -116,19 +116,95 @@ func readable(bytes uint64) string {
 	return fmt.Sprintf("%.1f GB", float64(bytes)/1e9)
 }
 
+// cells returns the first three columns of a table of images.
+func (r imageRow) cells() (name, built, packed string) {
+	name, built, packed = shortName(r.Configuration.Name), "unknown", "unknown"
+	if date, ok := r.built(); ok {
+		built = date.Local().Format("2006-01-02 15:04")
+	}
+	if size := r.size(); size > 0 {
+		packed = readable(size)
+	}
+	return name, built, packed
+}
+
+// relation compares an image of clonejail with the current one. It is empty for an image that was built before it.
+func relation(images map[string]imageRow, name string) string {
+	current, exists := images[repository+imageTag()]
+	limit, dated := current.built()
+	date, ok := images[name].built()
+	switch {
+	case name == repository+imageTag():
+		return "current image"
+	case !exists:
+		return "no current image"
+	case !dated:
+		return "no date of the current image"
+	case !ok:
+		return "no date"
+	case !date.Before(limit):
+		return "built later"
+	}
+	return ""
+}
+
+// byAge puts the oldest image first.
+func byAge(a, b imageRow) int {
+	first, _ := a.built()
+	second, _ := b.built()
+	return cmp.Or(first.Compare(second), strings.Compare(a.Configuration.Name, b.Configuration.Name))
+}
+
+// showImages changes nothing. It does not look at containers, so the note does not say what clean would remove.
+func (s session) showImages(ctx context.Context) error {
+	if err := s.checkForList(ctx); err != nil {
+		return err
+	}
+	images, err := s.images(ctx)
+	if err != nil {
+		return err
+	}
+	var own []imageRow
+	for name, row := range images {
+		if ownImage.MatchString(name) {
+			own = append(own, row)
+		}
+	}
+	if len(own) == 0 {
+		fmt.Fprintln(s.out, "No images of clonejail.")
+		return nil
+	}
+	slices.SortFunc(own, byAge)
+	var rows [][]cell
+	for _, image := range own {
+		name, built, packed := image.cells()
+		note := cmp.Or(relation(images, image.Configuration.Name), "built earlier")
+		rows = append(rows, []cell{{cyan, name}, {"", built}, {"", packed}, {"", note}})
+	}
+	fmt.Fprint(s.out, s.out.table("Images", []string{"NAME", "BUILT", "PACKED", "NOTE"}, rows)+"\n"+s.spaceLine(ctx))
+	if _, exists := images[repository+imageTag()]; !exists {
+		fmt.Fprintln(s.out)
+		s.out.warn("The current image is missing, build it with: clonejail update")
+	}
+	return nil
+}
+
+// spaceLine is the line below a table of images. They can share layers, so a sum of the packed sizes would promise too much space.
+func (s session) spaceLine(ctx context.Context) string {
+	space, err := s.imageSpace(ctx)
+	if err != nil {
+		return "  " + s.out.paint(yellow, fmt.Sprintf("Cannot check the space of the images: %v", err)) + "\n"
+	}
+	return fmt.Sprintf("  All images of Apple container use %s, unpacked copies included.\n", s.out.paint(bold+white, readable(space)))
+}
+
 // describe returns the lists of images above the question of clean. The date can warn about an image that another version still needs.
 // The sizes only inform, so a missing one does not stop the removal.
 func (s session) describe(ctx context.Context, images []imageRow) string {
 	var old, others [][]cell
 	needed := false
 	for _, image := range images {
-		name, built, packed := shortName(image.Configuration.Name), "unknown", "unknown"
-		if date, ok := image.built(); ok {
-			built = date.Local().Format("2006-01-02 15:04")
-		}
-		if size := image.size(); size > 0 {
-			packed = readable(size)
-		}
+		name, built, packed := image.cells()
 		if image.kept == "" {
 			old = append(old, []cell{{cyan, name}, {"", built}, {"", packed}})
 		} else {
@@ -143,12 +219,7 @@ func (s session) describe(ctx context.Context, images []imageRow) string {
 	if len(others) > 0 {
 		parts = append(parts, s.out.table("Images that only --all removes", []string{"NAME", "BUILT", "PACKED", "NOTE"}, others))
 	}
-	// Images can share layers, so a sum of the packed sizes would promise too much space.
-	if space, err := s.imageSpace(ctx); err != nil {
-		parts = append(parts, "  "+s.out.paint(yellow, fmt.Sprintf("Cannot check the space of the images: %v", err))+"\n")
-	} else {
-		parts = append(parts, fmt.Sprintf("  All images of Apple container use %s, unpacked copies included.\n", s.out.paint(bold+white, readable(space))))
-	}
+	parts = append(parts, s.spaceLine(ctx))
 	if needed {
 		parts = append(parts, s.out.paint(yellow, "!")+" Without the current image, open and new sessions need a new build and your consent to the license.\n")
 	}
@@ -164,12 +235,11 @@ func (s session) candidates(ctx context.Context, all bool) (found map[string]ima
 		return nil, nil, err
 	}
 	current, exists := images[repository+imageTag()]
-	limit, dated := current.built()
 	if !all {
 		if !exists {
 			return nil, nil, nil // there is nothing to compare with
 		}
-		if !dated {
+		if _, dated := current.built(); !dated {
 			return nil, nil, fmt.Errorf("%s has no date of its build", imageTag())
 		}
 	}
@@ -183,19 +253,7 @@ func (s session) candidates(ctx context.Context, all bool) (found map[string]ima
 		if !ownImage.MatchString(name) {
 			continue
 		}
-		date, ok := row.built()
-		switch {
-		case name == repository+imageTag():
-			row.kept = "current image"
-		case !exists:
-			row.kept = "no current image"
-		case !dated:
-			row.kept = "no date of the current image"
-		case !ok:
-			row.kept = "no date"
-		case !date.Before(limit):
-			row.kept = "built later"
-		}
+		row.kept = relation(images, name)
 		if row.kept != "" && !all {
 			continue
 		}
@@ -283,9 +341,7 @@ func (s session) unusedImages(ctx context.Context, all bool) (unused []imageRow,
 			}
 			return 1
 		}
-		first, _ := a.built()
-		second, _ := b.built()
-		return cmp.Or(first.Compare(second), strings.Compare(a.Configuration.Name, b.Configuration.Name))
+		return byAge(a, b)
 	})
 	return unused, skipped, nil
 }

@@ -17,7 +17,7 @@ of the installed Apple container and the local image. CI runs only the first gro
 | The download takes too long | Delete it. The message names `--no-install`, unless it was used | `TestDownloadTimeout` |
 | A session of a pull or merge request of GitHub, GitLab or Forgejo | The label keeps the link without the tab. The download gets the repository, the ref and the name of the branch | `TestPullRequest`, `TestMergeRequest`, `TestTitle` |
 | The service is stopped | Start it once, check it again and continue. A running service is not started again | `TestServiceStart` |
-| The service is stopped, and `doctor` or `list` without a terminal is used, for example by the completions | Give the start command and leave the service alone | `TestServiceNotStarted` |
+| The service is stopped, and `doctor`, or `list` or `images` without a terminal is used, for example by the completions | Give the start command and leave the service alone | `TestServiceNotStarted` |
 | The service does not answer, or its state is not clear | An error with the start command, no start. `doctor` says that the state is unknown, and not that the service is stopped | `TestServiceNotStarted`, `TestArguments`, `TestDoctorUnclearService` |
 | Apple container is not installed | An error with the address of the project, and no advice to start the service | `TestNotInstalled`, `TestDoctor` |
 | Apple container prints a warning | It goes to stderr, so stdout of `list` has only the table. A closed stderr does not stop the command | `TestListWarning`, `TestListWarningUnread` |
@@ -73,6 +73,8 @@ of the installed Apple container and the local image. CI runs only the first gro
 | Old images of clonejail fill the disk | `clean` lists them above its question with the local date of their build and their packed size, deletes them only after `y` and prints each removed tag | `TestCleanImages` |
 | The size of an image or the space of all images cannot be read | `clean` says so or leaves out the size, and still deletes the old images after `y`. `doctor` shows a warning and keeps its status | `TestCleanImages`, `TestDoctorImages` |
 | The current image, one that was built later, one without a date or an image of another program | `clean` without `--all` never deletes it. Without the current image it deletes none | `TestCleanKeepsImages` |
+| `images` | Lists all images of clonejail with their relation to the current one. It deletes nothing and says when the current image is missing | `TestImages` |
+| `images`, and the list of images fails or is incomplete | An error, never "No images" | `TestImagesUnknown` |
 | `clean --all` | Lists all images of clonejail above its question, those that `clean` keeps with the reason. Deletes them only after `y`, but never saved code or an image of another program | `TestCleanAll`, `TestRemovalList` |
 | `clean --all`, and a container uses an image or it has a second tag | The image stays, and a message above the question says why | `TestCleanAll` |
 | `clean --all` while a session is active, for example while `open` replaces a VM with an old image that a crash left | The current image stays, and a message says why | `TestCleanAll` |

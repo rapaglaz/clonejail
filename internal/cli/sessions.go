@@ -320,13 +320,16 @@ func (e entry) refuse() error {
 	return fmt.Errorf("the state of %s is unknown: %s\nNothing was changed. See: clonejail doctor", e.name, e.problem)
 }
 
-func (s session) list(ctx context.Context) error {
-	check := s.available
+// checkForList starts the service only for a person. The completions call list too, and the Tab key must not start a service.
+func (s session) checkForList(ctx context.Context) error {
 	if s.out.tty {
-		// The completions call list too, and the Tab key must not start a service.
-		check = s.ensureService
+		return s.ensureService(ctx)
 	}
-	if err := check(ctx); err != nil {
+	return s.available(ctx)
+}
+
+func (s session) list(ctx context.Context) error {
+	if err := s.checkForList(ctx); err != nil {
 		return err
 	}
 	entries, err := s.entries(ctx)

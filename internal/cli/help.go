@@ -80,6 +80,20 @@ The status is 1 when something is missing to run a session.
 It has no parameters.
 `,
 
+	"images": `Show all images of clonejail with the date of their build and their size. It removes nothing.
+
+Usage
+  clonejail images
+
+Notes
+  current image    Sessions of this version of clonejail use it
+  built earlier    "clonejail clean" removes it, unless a container uses it or it has a second tag
+  built later      It can belong to another version, only "clonejail clean --all" removes it
+
+The size is the packed one. With its unpacked copy an image needs more space on the disk.
+It has no parameters.
+`,
+
 	"update": `Build the image again, without a cache and with a new base image.
 
 Usage

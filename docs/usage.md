@@ -178,6 +178,9 @@ The size in the list is the one of the packed layers. Apple container also keeps
 about 2.4 GB instead of 0.7 GB. The line below the list shows the real space of all images, also those of other programs, because Apple container
 does not tell it for a single image. `clonejail doctor` shows the same space and the number of old images.
 
+`clonejail images` shows all images of clonejail without a question and removes nothing. The column `NOTE` compares each one with the current image.
+It does not check whether a container uses the image, so `clean` can keep one with the note `built earlier`.
+
 After `clonejail update` the replaced image has no tag, so `clean` does not show it. Apple container frees its space with the next deletion of an image.
 Without the current image nothing is old. Build it first with `clonejail update`.
 When there are old images and an active session has no VM, `clean` deletes no image and says so. The session starts, or it waits for an answer

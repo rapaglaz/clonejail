@@ -25,7 +25,7 @@ func TestCommandHelp(t *testing.T) {
 	kept := f.seed(t, sample, "R", "work")
 	for command, words := range map[string][]string{
 		"open": {"clonejail open <name>", "--port N", "1024 to 65535", "--browser NAME", browserVariable}, "purge": {"clonejail purge <name>", "--all"},
-		"completion": {"bash", "zsh", "fish"}, "list": nil, "clean": {"--all", "current one"}, "update": nil, "doctor": nil, "version": nil,
+		"completion": {"bash", "zsh", "fish"}, "list": nil, "clean": {"--all", "current one"}, "update": nil, "doctor": nil, "images": {"built earlier", "built later"}, "version": nil,
 	} {
 		status, text, stderr := run(command, "--help")
 		if status != 0 || stderr != "" || text == usage || !strings.Contains(text, "\nUsage\n  clonejail "+command) {
@@ -185,6 +185,7 @@ func TestWrongArguments(t *testing.T) {
 		{[]string{"--port", "--no-install", sample}, `Invalid port: "--no-install"`},
 		{[]string{"update", "--force"}, `Unexpected argument: "--force"`},
 		{[]string{"doctor", "x"}, `Unexpected argument: "x"`},
+		{[]string{"images", "--all"}, `Unexpected argument: "--all"`},
 		{[]string{"completion"}, "Missing shell after: \"completion\"\n  clonejail completion bash\n  clonejail completion zsh\n  clonejail completion fish\n"},
 		{[]string{"completion", "tcsh"}, "Invalid shell: \"tcsh\"\n  clonejail completion bash\n  clonejail completion zsh\n  clonejail completion fish\n"},
 		{[]string{"completion", ""}, `Invalid shell: ""`},
